@@ -216,7 +216,7 @@ example: [demo/20_restful](../demo/20_restful/).
 
 ### Getting started with Daraja
 
-[DarajaFrameworkGettingStarted.pdf](../docs/DarajaFrameworkGettingStarted.pdf) (version 3.4.0, in this repository)
+[DarajaFrameworkGettingStarted.pdf](../docs/DarajaFrameworkGettingStarted.pdf) (version 3.5.0, in this repository)
 
 ### Changelog
 
