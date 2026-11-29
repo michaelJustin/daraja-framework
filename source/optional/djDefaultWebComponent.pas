@@ -76,7 +76,10 @@ type
      *}
     procedure SetStaticResourcePath;
     {*
-     * Remove the context from the resource URL
+     * Remove the context from the resource URL.
+     *
+     * @return the normalized path inside the context (starting with '/'),
+     *         or an empty string if Doc does not lie inside the context
      *}
     function StripContext(const Doc: string): string;
   public
@@ -89,7 +92,7 @@ implementation
 
 uses
   djContextHandler, // to access ROOT_CONTEXT
-  djHTTPConstants,
+  djHTTPConstants, djPathMap,
   StrUtils, SysUtils;
 
 { TdjDefaultWebComponent }
@@ -133,11 +136,16 @@ begin
 end;
 
 function TdjDefaultWebComponent.StripContext(const Doc: string): string;
+var
+  NormalizedDoc: string;
 begin
-  if FContextPath = ROOT_CONTEXT then
-    Result := Doc
-  else
-    Result := Copy(Doc, Length(FContextPath) + 2, MAXINT);
+  // Normalize first, and strip the context only if the document still lies
+  // inside it (never by character count on the raw document).
+  if not (TdjPathMap.Normalize(Doc, NormalizedDoc)
+    and TdjPathMap.GetPathInContext(NormalizedDoc, FContextPath, Result)) then
+  begin
+    Result := '';
+  end;
 end;
 
 procedure TdjDefaultWebComponent.SetStaticResourcePath;
@@ -161,6 +169,13 @@ var
   InsideBase: Boolean;
 begin
   RelFileName := StripContext(Request.Document);
+
+  if RelFileName = '' then
+  begin
+    // not a valid path inside this context
+    Response.ResponseNo := 404;
+    Exit;
+  end;
 
   FileName := BuildAbsolutePath + RelFileName;
 

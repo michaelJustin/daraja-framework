@@ -73,7 +73,8 @@ type
     // a non-owning, filtered view of FWebFilterMappings (URL-pattern mappings)
     FWebFilterPathMappings: TdjWebFilterMappings;
 
-    function StripContext(const Doc: string): string;
+    function FindComponentInContext(const PathInContext: string):
+      TdjWebComponentHolder;
     procedure CheckUniqueName(Holder: TdjWebComponentHolder);
     procedure CheckUniqueFilterName(Holder: TdjWebFilterHolder);
     procedure CreateOrUpdateMapping(const UrlPattern: string; Holder:
@@ -596,17 +597,6 @@ begin
   FWebFilterMappings.Add(Mapping);
 end;
 
-function TdjWebComponentHandler.StripContext(const Doc: string): string;
-begin
-  if WebComponentContext.GetContextPath = ROOT_CONTEXT then
-    Result := Doc
-  else
-  begin
-    // strip leading slash
-    Result := Copy(Doc, Length(WebComponentContext.GetContextPath) + 2);
-  end;
-end;
-
 procedure TdjWebComponentHandler.ValidateMappingUrlPattern(const UrlPattern: string;
   Holder: TdjWebComponentHolder);
 begin
@@ -620,18 +610,32 @@ end;
 function TdjWebComponentHandler.FindComponent(const ATarget: string):
   TdjWebComponentHolder;
 var
-  Matches: TStrings;
-  Path: string;
+  NormalizedTarget: string;
+  PathInContext: string;
 begin
   Result := nil;
-  Path := StripContext(ATarget);
 
-  Matches := FPathMap.GetMatches(Path);
+  if TdjPathMap.Normalize(ATarget, NormalizedTarget)
+    and TdjPathMap.GetPathInContext(NormalizedTarget,
+      WebComponentContext.GetContextPath, PathInContext) then
+  begin
+    Result := FindComponentInContext(PathInContext);
+  end;
+end;
+
+function TdjWebComponentHandler.FindComponentInContext(
+  const PathInContext: string): TdjWebComponentHolder;
+var
+  Matches: TStrings;
+begin
+  Result := nil;
+
+  Matches := FPathMap.GetMatches(PathInContext);
   try
     if Matches.Count = 0 then
     begin
       {$IFDEF DARAJA_LOGGING}
-      Logger.Trace(rsNoPathMapMatchFoundFor, [ATarget]);
+      Logger.Trace(rsNoPathMapMatchFoundFor, [PathInContext]);
       {$ENDIF DARAJA_LOGGING}
     end
     else
@@ -708,17 +712,32 @@ begin
     Exit;
   end;
 
-  Holder := FindComponent(NormalizedTarget);
+  // Strip the context only after checking that the normalized target still
+  // lies inside it. Cutting a fixed number of characters off a target that
+  // has left the context ('/admin/../abcdefg/x.json' -> 'efg/x.json')
+  // produced a relative path that no '/*' filter matched, while '*.json'
+  // and default ('/') components still did.
+  if not TdjPathMap.GetPathInContext(NormalizedTarget,
+    WebComponentContext.GetContextPath, PathInContext) then
+  begin
+    {$IFDEF DARAJA_LOGGING}
+    Logger.Trace(rsNoPathMapMatchFoundFor, [Target]);
+    {$ENDIF DARAJA_LOGGING}
+    Exit;
+  end;
+
+  if Context <> nil then
+  begin
+    Context.PathInContext := PathInContext;
+  end;
+
+  Holder := FindComponentInContext(PathInContext);
   Chain := nil;
 
   if (Holder <> nil) and (FWebFilterMappings.Count > 0) then
   begin
-    // Same normalized, context-relative path a filter and the component it
-    // guards must both see. Using StripContext here (not the raw Target)
-    // fixes a mismatch where this used to match filters against the
-    // context-prefixed path while FindComponent matched the stripped one --
-    // silently breaking every prefix-pattern filter on a non-root context.
-    PathInContext := StripContext(NormalizedTarget);
+    // A filter and the component it guards both see the same normalized,
+    // context-relative path.
     Chain := GetFilterChain(PathInContext, Request, Holder);
   end;
 

@@ -151,6 +151,11 @@ type
     procedure TestFilter;
     procedure TestPrefixFilterAppliesInNonRootContext;
     procedure TestPrefixFilterAppliesAfterPathNormalization;
+    // a request must not leave its context to dodge the context's filters
+    procedure TestDenyFilterBlocksRequestsInContext;
+    procedure TestDotDotOutOfContextDoesNotBypassFilter;
+    procedure TestDotDotIntoContextIsFiltered;
+    procedure TestPathInContextIsNormalized;
     procedure TestTwoFilters;
     procedure TestTwoFiltersReversed;
     procedure TestTwoFiltersAndTwoWebComponents;
@@ -2117,6 +2122,22 @@ type
       {%H-}Response: TdjResponse; const {%H-}Chain: IWebFilterChain); override;
   end;
 
+  { TDenyAllFilter }
+
+  TDenyAllFilter = class(TdjWebFilter)
+  public
+    procedure DoFilter({%H-}Context: TdjServerContext; {%H-}Request: TdjRequest;
+      Response: TdjResponse; const {%H-}Chain: IWebFilterChain); override;
+  end;
+
+  { TPathInContextPage }
+
+  TPathInContextPage = class(TdjWebComponent)
+  public
+    procedure Service(Context: TdjServerContext; {%H-}Request: TdjRequest;
+      Response: TdjResponse); override;
+  end;
+
   { TTestFilterV3WithInit }
 
   TTestFilterV3WithInit = class(TdjWebFilter)
@@ -2215,6 +2236,24 @@ procedure TTestFilter.DoFilter(Context: TdjServerContext; Request: TdjRequest;
 begin
    Chain.DoFilter(Context, Request, Response);
    Response.ContentText := Response.ContentText + ' (filtered)';
+end;
+
+{ TDenyAllFilter }
+
+procedure TDenyAllFilter.DoFilter(Context: TdjServerContext; Request: TdjRequest;
+  Response: TdjResponse; const Chain: IWebFilterChain);
+begin
+  // never calls the chain
+  Response.ResponseNo := 403;
+  Response.ContentText := 'denied';
+end;
+
+{ TPathInContextPage }
+
+procedure TPathInContextPage.Service(Context: TdjServerContext;
+  Request: TdjRequest; Response: TdjResponse);
+begin
+  Response.ContentText := Context.PathInContext;
 end;
 
 { TTestFilterV3WithInit }
@@ -2358,6 +2397,127 @@ begin
     Server.Start;
 
     CheckGETResponseEquals('example (filtered)', '/web/x/../secure/index.html');
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TAPIConfigTests.TestDenyFilterBlocksRequestsInContext;
+var
+  Server: TdjServer;
+  Context: TdjWebAppContext;
+begin
+  // Every spelling of a path inside the 'admin' context reaches its
+  // deny-everything filter, including the bare context root.
+  Context := TdjWebAppContext.Create('admin');
+  Context.Add(TExamplePage, '*.json');
+  Context.Add(TExamplePage, '/');
+  Context.Add(TDenyAllFilter, '/*');
+
+  Server := TdjServer.Create;
+  try
+    Server.Add(Context);
+    Server.Start;
+
+    CheckRawGETResponseCode(403, '/admin/x.json');
+    CheckRawGETResponseCode(403, '/admin/x');
+    CheckRawGETResponseCode(403, '/admin/', 'context root with slash');
+    CheckRawGETResponseCode(403, '/admin', 'bare context root');
+    // (no '//admin/x.json' here: Indy parses a leading '//admin' as an
+    // authority, so that request never names the 'admin' context)
+    CheckRawGETResponseCode(403, '/admin//x.json', 'inner double slash');
+    CheckRawGETResponseCode(403, '/admin/./x.json', 'dot segment');
+    CheckRawGETResponseCode(403, '/admin/x.json/', 'trailing slash');
+    CheckRawGETResponseCode(403, '/admin/x.json;a=b', 'path parameter');
+    CheckRawGETResponseCode(403, '/admin;a=b/x.json', 'path parameter on context');
+    CheckRawGETResponseCode(403, '/admin/a/../x.json', 'dot-dot inside context');
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TAPIConfigTests.TestDotDotOutOfContextDoesNotBypassFilter;
+var
+  Server: TdjServer;
+  Context: TdjWebAppContext;
+begin
+  // Regression test for the context-strip filter bypass: the context was
+  // picked from the raw target and then cut off the normalized target by
+  // character count, so '/admin/../abcdefg/x.json' ran the '*.json'
+  // component of 'admin' with the path 'efg/x.json', which the '/*' filter
+  // did not match (200 instead of 403). The normalized target is
+  // '/abcdefg/x.json', which is not inside 'admin' at all.
+  Context := TdjWebAppContext.Create('admin');
+  Context.Add(TExamplePage, '*.json');
+  Context.Add(TExamplePage, '/');
+  Context.Add(TDenyAllFilter, '/*');
+
+  Server := TdjServer.Create;
+  try
+    Server.Add(Context);
+    Server.Start;
+
+    CheckRawGETResponseCode(403, '/admin/x.json', 'direct request is denied');
+
+    CheckRawGETResponseCode(404, '/admin/../abcdefg/x.json', 'suffix mapping');
+    CheckRawGETResponseCode(404, '/admin/../abcdefg/x', 'default mapping');
+    CheckRawGETResponseCode(404, '/admin/%2e%2e/abcdefg/x.json', 'encoded dots');
+    CheckRawGETResponseCode(404, '/admin/%2E%2E/abcdefg/x.json', 'encoded dots, upper case');
+    CheckRawGETResponseCode(404, '/admin/..;/abcdefg/x.json', 'dot-dot with path parameter');
+    CheckRawGETResponseCode(404, '/admin/../adminx/x.json', 'context name as prefix');
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TAPIConfigTests.TestDotDotIntoContextIsFiltered;
+var
+  Server: TdjServer;
+  AdminContext, PublicContext: TdjWebAppContext;
+begin
+  // A request that steps from one context into another is handled by the
+  // context it finally addresses, with that context's filters.
+  AdminContext := TdjWebAppContext.Create('admin');
+  AdminContext.Add(TExamplePage, '*.json');
+  AdminContext.Add(TDenyAllFilter, '/*');
+
+  PublicContext := TdjWebAppContext.Create('public');
+  PublicContext.Add(TExamplePage, '*.json');
+
+  Server := TdjServer.Create;
+  try
+    Server.Add(AdminContext);
+    Server.Add(PublicContext);
+    Server.Start;
+
+    CheckRawGETResponseCode(200, '/public/x.json');
+    CheckRawGETResponseCode(403, '/public/../admin/x.json', 'into admin');
+    CheckRawGETResponseCode(403, '/public/..;/admin/x.json', 'into admin with path parameter');
+    CheckRawGETResponseCode(200, '/admin/../public/x.json', 'out of admin');
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TAPIConfigTests.TestPathInContextIsNormalized;
+var
+  Server: TdjServer;
+  Context: TdjWebAppContext;
+begin
+  Context := TdjWebAppContext.Create('shop');
+  Context.Add(TPathInContextPage, '/orders/*');
+  Context.Add(TPathInContextPage, '/');
+
+  Server := TdjServer.Create;
+  try
+    Server.Add(Context);
+    Server.Start;
+
+    CheckGETResponseEquals('/orders/42', '/shop/orders/42');
+    CheckGETResponseEquals('/orders/42', '/shop//orders/./42/');
+    CheckGETResponseEquals('/orders/42', '/shop/orders/x/../42;a=b');
+    CheckGETResponseEquals('/', '/shop/');
+    CheckGETResponseEquals('/', '/shop');
   finally
     Server.Free;
   end;

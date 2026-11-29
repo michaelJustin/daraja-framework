@@ -129,6 +129,10 @@ type
      * by the Servlet spec for request path matching, and already mirrored
      * by TdjPathMap for "/foo/*" patterns matching bare "/foo". See #544.
      *
+     * The target is normalized with TdjPathMap.Normalize before matching,
+     * so `.` and `..` segments, repeated slashes and `;` path parameters
+     * cannot make a request select a context it does not address.
+     *
      * @param ConnectorName the connector name (like 'host:port'
      * @param Target the target URL document
      *
@@ -194,6 +198,7 @@ type
 implementation /// \cond
 
 uses
+  djPathMap,
   SysUtils;
 
 { TdjContext }
@@ -339,10 +344,27 @@ begin
 end;
 
 function TdjContextHandler.ContextMatches(const ConnectorName, Target: string): Boolean;
+var
+  NormalizedTarget: string;
+  PathInContext: string;
 begin
-  Result := (Pos('/' + ContextPath + '/', Target) = 1)
-    or (Target = '/' + ContextPath)
-    or ((ContextPath = ROOT_CONTEXT) and (Pos('/', Target) = 1));
+  if TdjPathMap.Normalize(Target, NormalizedTarget) then
+  begin
+    // Pick the context from the normalized target, the same path the web
+    // component handler later strips the context from. Matching the raw
+    // target let '/admin/../other/x' select the 'admin' context although
+    // it addresses '/other/x', bypassing the filters of 'admin'.
+    Result := TdjPathMap.GetPathInContext(NormalizedTarget, ContextPath,
+      PathInContext);
+  end
+  else
+  begin
+    // Not valid path input (raw control character): match the raw target,
+    // so that the context it names can reject it with 400 Bad Request.
+    Result := (Pos('/' + ContextPath + '/', Target) = 1)
+      or (Target = '/' + ContextPath)
+      or ((ContextPath = ROOT_CONTEXT) and (Pos('/', Target) = 1));
+  end;
 
   if Result and (ConnectorNames.Count > 0) then
   begin

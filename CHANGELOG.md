@@ -10,6 +10,24 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
 ### Security
 
+- Filter bypass through the context path. The context was chosen from the
+  raw request target, before `.`/`..` segments and `;` path parameters were
+  cleaned up, and the web component handler then cut a fixed number of
+  characters off the cleaned target without checking that it still started
+  with the context name. A request that stepped out of its context, such as
+  `/admin/../abcdefg/x.json` (also with `%2e%2e` or `..;`), reached a
+  `*.json` or default (`/`) component of `admin` with the relative path
+  `efg/x.json`, which a filter on `/*` did not match (200 instead of 403).
+  The context is now chosen from the normalized target, and the context is
+  stripped only after checking the prefix on a segment boundary (new
+  `TdjPathMap.GetPathInContext`). A target that has left a context is
+  handled by the context it addresses, or answered with 404.
+- The bare context root (`/admin` or `/admin/`) skipped all filters,
+  because its path inside the context was empty. It is now `/`, so filters
+  mapped to `/*` apply to it.
+- `TdjDefaultWebComponent` (optional) also stripped the context from the raw
+  `Request.Document` by character count. It now uses the normalized path
+  inside the context as well.
 - `TdjNCSALogFilter` (optional) wrote the client-controlled request values
   into its access-log line unescaped. The user name from an
   `Authorization: Basic` header can contain line breaks, so a client could
@@ -29,6 +47,10 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
 ### Added
 
+- `TdjServerContext.PathInContext`: the normalized request path inside the
+  context (always starting with `/`), which filters and components are
+  matched against. Code that dispatches on the path should use it instead of
+  parsing `Request.Document`.
 - Start-up banner: on `Server.Start`, console applications now print "daraja"
   as ASCII art followed by `HTTP server framework <version>`. It is written at
   most once per process and only when `System.IsConsole` is true. Disable it
