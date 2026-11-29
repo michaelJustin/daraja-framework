@@ -101,6 +101,7 @@ type
 implementation /// \cond
 
 uses
+  djHTTPServer,
   {$IFDEF FPC}{$NOTES OFF}{$ENDIF}{$HINTS OFF}{$WARNINGS OFF}
   IdCustomTCPServer,
   {$IFDEF FPC}{$ELSE}{$HINTS ON}{$WARNINGS ON}{$ENDIF}
@@ -129,7 +130,15 @@ begin
     C := Context as TIdServerContext;
     S := C.Server as TIdCustomHTTPServer;
 
-    Result := S.CreateSession(Context, Response, Request);
+    if S is TdjHTTPServer then
+    begin
+      // also sets the session cookie attributes (HttpOnly, SameSite, Secure)
+      Result := TdjHTTPServer(S).CreateSession(Context, Response, Request);
+    end
+    else
+    begin
+      Result := S.CreateSession(Context, Response, Request);
+    end;
 
     {$IFDEF DARAJA_LOGGING}
     Logger.Trace('New session created.');

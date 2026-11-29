@@ -44,7 +44,37 @@ uses
 const
   DEFAULT_SESSION_TIMEOUT = 10 * 60 * 1000;
 
+  {*
+   * Default SameSite attribute of the session cookie.
+   *}
+  DEFAULT_SESSION_COOKIE_SAMESITE = 'Lax';
+
 type
+  { TdjHTTPSessionList }
+
+  {*
+   * Session list that creates session IDs from the operating system's
+   * cryptographically secure random number generator.
+   *
+   * Indy's default session list builds its IDs with Random after calling
+   * Randomize, which seeds the generator from the clock on every call, so
+   * the IDs can be guessed by anyone who knows roughly when a session was
+   * created.
+   *}
+  TdjHTTPSessionList = class(TIdHTTPDefaultSessionList)
+  public
+    {*
+     * Returns a new session ID: 32 random bytes (256 bits) from the
+     * operating system (RtlGenRandom on Windows, /dev/urandom elsewhere),
+     * as 64 lower-case hexadecimal characters.
+     *
+     * @throws Exception if the operating system cannot provide random bytes
+     *}
+    class function NewSessionID: string;
+
+    function CreateUniqueSession(const RemoteIP: string): TIdHTTPSession; override;
+  end;
+
   { TdjHTTPServer }
 
   {*
@@ -57,6 +87,9 @@ type
     {$IFDEF DARAJA_LOGGING}
     Logger: ILogger;
     {$ENDIF DARAJA_LOGGING}
+    FSessionCookieHttpOnly: Boolean;
+    FSessionCookieSameSite: string;
+    FSessionCookieSecure: Boolean;
     // Exceptions
     procedure MyOnException(AContext: TIdContext; AException: Exception);
     procedure MyOnListenException(AThread: TIdListenerThread; AException: Exception);
@@ -77,18 +110,138 @@ type
     constructor Create;
 
     {*
+     * Creates a HTTP session and its session cookie.
+     *
+     * Hides TIdCustomHTTPServer.CreateSession: after Indy has added the
+     * session cookie to the response, sets its HttpOnly, SameSite and Secure
+     * attributes as configured by SessionCookieHttpOnly,
+     * SessionCookieSameSite and SessionCookieSecure. Daraja's GetSession
+     * methods call this method.
+     *}
+    function CreateSession(AContext: TIdContext;
+      HTTPResponse: TIdHTTPResponseInfo;
+      HTTPRequest: TIdHTTPRequestInfo): TIdHTTPSession; reintroduce;
+
+    {*
+     * Sets the HttpOnly, SameSite and Secure attributes of a session cookie
+     * in the response, as configured by SessionCookieHttpOnly,
+     * SessionCookieSameSite and SessionCookieSecure. Does nothing if the
+     * response has no session cookie.
+     *
+     * CreateSession calls it, and so does TdjHTTPConnector before it
+     * dispatches a request, which covers the cookie of a session that Indy
+     * started itself (AutoStartSession).
+     *}
+    procedure HardenSessionCookie(AContext: TIdContext;
+      HTTPResponse: TIdHTTPResponseInfo);
+
+    {*
      * Handler for HTTP requests.
      *}
     property OnCommandGet;
+
+    {*
+     * If True (the default), the session cookie has the HttpOnly attribute,
+     * so scripts in the page cannot read it.
+     *}
+    property SessionCookieHttpOnly: Boolean
+      read FSessionCookieHttpOnly write FSessionCookieHttpOnly;
+
+    {*
+     * The SameSite attribute of the session cookie: 'Lax' (the default),
+     * 'Strict', or 'None'.
+     *
+     * Browsers reject 'None' unless the cookie is also Secure, so Indy
+     * leaves the attribute out for a 'None' cookie that is not Secure.
+     *}
+    property SessionCookieSameSite: string
+      read FSessionCookieSameSite write FSessionCookieSameSite;
+
+    {*
+     * If True, the session cookie always has the Secure attribute, so the
+     * browser sends it only over HTTPS. Set it when the server runs behind
+     * a proxy that terminates TLS.
+     *
+     * If False (the default), the session cookie is Secure only when the
+     * request that created it came in over TLS.
+     *}
+    property SessionCookieSecure: Boolean
+      read FSessionCookieSecure write FSessionCookieSecure;
   end;
 
 implementation /// \cond
 
 uses
   djServerContext,
+  {$IFDEF MSWINDOWS}
+  Windows,
+  {$ENDIF MSWINDOWS}
   {$IFDEF FPC}{$NOTES OFF}{$ENDIF}{$HINTS OFF}{$WARNINGS OFF}
-  IdException, IdExceptionCore;
+  IdException, IdExceptionCore, IdCookie, IdSSL, IdGlobal;
   {$IFDEF FPC}{$ELSE}{$HINTS ON}{$WARNINGS ON}{$ENDIF}
+
+const
+  SESSION_ID_BYTES = 32;
+
+{$IFDEF MSWINDOWS}
+// RtlGenRandom, exported by advapi32 as SystemFunction036 (Windows XP and
+// later): the CSPRNG behind CryptGenRandom, without a provider handle.
+function RtlGenRandom(RandomBuffer: Pointer; RandomBufferLength: ULONG): BOOLEAN;
+  stdcall; external 'advapi32.dll' name 'SystemFunction036';
+{$ENDIF MSWINDOWS}
+
+procedure GetSecureRandomBytes(var Buffer; Count: Integer);
+{$IFNDEF MSWINDOWS}
+var
+  Stream: TFileStream;
+{$ENDIF MSWINDOWS}
+begin
+  {$IFDEF MSWINDOWS}
+  if not RtlGenRandom(@Buffer, Count) then
+  begin
+    raise Exception.Create('RtlGenRandom failed');
+  end;
+  {$ELSE}
+  Stream := TFileStream.Create('/dev/urandom', fmOpenRead or fmShareDenyNone);
+  try
+    Stream.ReadBuffer(Buffer, Count);
+  finally
+    Stream.Free;
+  end;
+  {$ENDIF MSWINDOWS}
+end;
+
+{ TdjHTTPSessionList }
+
+class function TdjHTTPSessionList.NewSessionID: string;
+const
+  HexDigits: array[0..15] of Char = '0123456789abcdef';
+var
+  Bytes: array[0..SESSION_ID_BYTES - 1] of Byte;
+  I: Integer;
+begin
+  GetSecureRandomBytes(Bytes, SizeOf(Bytes));
+  SetLength(Result, 2 * SizeOf(Bytes));
+  for I := 0 to High(Bytes) do
+  begin
+    Result[2 * I + 1] := HexDigits[Bytes[I] shr 4];
+    Result[2 * I + 2] := HexDigits[Bytes[I] and $0F];
+  end;
+end;
+
+function TdjHTTPSessionList.CreateUniqueSession(
+  const RemoteIP: string): TIdHTTPSession;
+var
+  SessionID: string;
+begin
+  // a collision of 256-bit random IDs is not going to happen, but checking
+  // costs little and keeps Indy's contract
+  repeat
+    SessionID := NewSessionID;
+  until GetSession(SessionID, RemoteIP) = nil;
+
+  Result := CreateSession(RemoteIP, SessionID);
+end;
 
 { TdjHTTPServer }
 
@@ -110,9 +263,13 @@ begin
 
   // session management
   // workaround for AV on port already open
-  SessionList := TIdHTTPDefaultSessionList.Create(Self);
+  SessionList := TdjHTTPSessionList.Create(Self);
   SessionState := True;
   SessionTimeOut := DEFAULT_SESSION_TIMEOUT; // 10 minutes
+
+  FSessionCookieHttpOnly := True;
+  FSessionCookieSameSite := DEFAULT_SESSION_COOKIE_SAMESITE;
+  FSessionCookieSecure := False;
 
   {$IFDEF DARAJA_LOGGING}
   Logger.Trace('On-demand HTTP sessions enabled.');
@@ -168,6 +325,41 @@ end;
 
 procedure TdjHTTPServer.MySessionEnd(Sender: TIdHTTPSession);
 begin
+end;
+
+function TdjHTTPServer.CreateSession(AContext: TIdContext;
+  HTTPResponse: TIdHTTPResponseInfo;
+  HTTPRequest: TIdHTTPRequestInfo): TIdHTTPSession;
+begin
+  Result := inherited CreateSession(AContext, HTTPResponse, HTTPRequest);
+
+  if Assigned(Result) then
+  begin
+    HardenSessionCookie(AContext, HTTPResponse);
+  end;
+end;
+
+procedure TdjHTTPServer.HardenSessionCookie(AContext: TIdContext;
+  HTTPResponse: TIdHTTPResponseInfo);
+var
+  I: Integer;
+  Cookie: TIdCookie;
+  IsTLS: Boolean;
+begin
+  IsTLS := Assigned(AContext) and Assigned(AContext.Connection)
+    and (AContext.Connection.IOHandler is TIdSSLIOHandlerSocketBase)
+    and not TIdSSLIOHandlerSocketBase(AContext.Connection.IOHandler).PassThrough;
+
+  for I := 0 to HTTPResponse.Cookies.Count - 1 do
+  begin
+    Cookie := HTTPResponse.Cookies[I];
+    if TextIsSame(Cookie.CookieName, SessionIDCookieName) then
+    begin
+      Cookie.HttpOnly := SessionCookieHttpOnly;
+      Cookie.Secure := SessionCookieSecure or IsTLS;
+      Cookie.SameSite := SessionCookieSameSite;
+    end;
+  end;
 end;
 
 procedure TdjHTTPServer.DoMaxConnectionsExceeded(AIOHandler: TIdIOHandler);

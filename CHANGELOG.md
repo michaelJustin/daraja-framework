@@ -28,6 +28,26 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 - `TdjDefaultWebComponent` (optional) also stripped the context from the raw
   `Request.Document` by character count. It now uses the normalized path
   inside the context as well.
+- `TdjDefaultWebComponent` (optional) served a file whose name Windows reads
+  differently from the path that web filters were matched against. With a
+  filter on `/private/*`, `GET /test/x%5C..%5Cprivate%5Csecret.txt` returned
+  `webapps/test/private/secret.txt` (an encoded `\` is a path separator to
+  Windows but not to the filter). The component now answers 404 for a path
+  that contains `\` or `:`, or has a segment ending with `.` or a space
+  (which Windows drops), on every platform.
+- Session IDs were guessable. Indy's default session list builds them from
+  `Random` after calling `Randomize`, which reseeds from the clock on every
+  call. The new `TdjHTTPSessionList`, which `TdjHTTPServer` now uses, takes
+  256 bits from the operating system's CSPRNG (`RtlGenRandom` on Windows,
+  `/dev/urandom` elsewhere) and writes them as 64 hex characters.
+- The session cookie had no attributes besides `Path`. It now has
+  `HttpOnly` and `SameSite=Lax`, and `Secure` when the request came in over
+  TLS. New `TdjHTTPServer` properties `SessionCookieHttpOnly`,
+  `SessionCookieSameSite` and `SessionCookieSecure` (set it behind a
+  TLS-terminating proxy) change this. The attributes are set on sessions
+  created by `GetSession`, by contexts created with sessions enabled, and by
+  Indy's `AutoStartSession`. This uses `TIdCookie.SameSite`, which Indy has
+  had since April 2023.
 - `TdjNCSALogFilter` (optional) wrote the client-controlled request values
   into its access-log line unescaped. The user name from an
   `Authorization: Basic` header can contain line breaks, so a client could

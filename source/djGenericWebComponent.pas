@@ -102,6 +102,7 @@ type
 implementation /// \cond
 
 uses
+  djHTTPServer,
   IdCustomTCPServer;
 
 { TdjGenericWebComponent }
@@ -142,7 +143,15 @@ begin
   begin
     C := Context as TIdServerContext;
     S := C.Server as TIdCustomHTTPServer;
-    Result := S.CreateSession(Context, Response, Request);
+    if S is TdjHTTPServer then
+    begin
+      // also sets the session cookie attributes (HttpOnly, SameSite, Secure)
+      Result := TdjHTTPServer(S).CreateSession(Context, Response, Request);
+    end
+    else
+    begin
+      Result := S.CreateSession(Context, Response, Request);
+    end;
   end;
 end;
 
