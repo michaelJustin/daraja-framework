@@ -8,6 +8,8 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-11-29
+
 ### Security
 
 - Filter bypass through the context path. The context was chosen from the
@@ -126,6 +128,9 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 - Requires slf4p 1.2.0, for its `ILogger` overloads that take format
   arguments and an exception
   ([slf4p#97](https://github.com/michaelJustin/slf4p/issues/97)).
+- Requires an Indy build from April 2023 or later, for
+  `TIdCookie.SameSite` (session cookie attributes). Every 10.6.3 build has
+  it; a 10.6.2 snapshot from before April 2023 no longer compiles.
 
 ### Fixed
 
@@ -155,7 +160,7 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
   before the logger checked the level; they now use slf4p's
   format-arguments-plus-exception overloads. The logged text is unchanged.
   (#559)
-- Version constant set to `3.5.0-SNAPSHOT`.
+- Version constant set to `3.5.0`.
 
 ## [3.4.0] - 2026-10-14
 
@@ -578,7 +583,8 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 - Requires slf4p 1.0.8.
 - `TdjLoggerFactory.GetLogger` calls use a class reference. (#396)
 
-[Unreleased]: https://github.com/michaelJustin/daraja-framework/compare/v3.4.0...HEAD
+[Unreleased]: https://github.com/michaelJustin/daraja-framework/compare/v3.5.0...HEAD
+[3.5.0]: https://github.com/michaelJustin/daraja-framework/compare/v3.4.0...v3.5.0
 [3.4.0]: https://github.com/michaelJustin/daraja-framework/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/michaelJustin/daraja-framework/compare/v3.2.0...v3.3.0
 [3.2.0]: https://github.com/michaelJustin/daraja-framework/compare/v3.1.2...v3.2.0
