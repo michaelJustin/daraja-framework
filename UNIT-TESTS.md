@@ -100,7 +100,7 @@ warnings are expected (W1036 `LCloseConnection`, W1035 SSPI).
 - The **HTTPS** suite (`THttpsTests`) is compiled only when `DARAJA_TEST_HTTPS`
   is defined (it needs the OpenSSL DLLs).
 - The integration suites that start a loopback HTTP server (`TSessionTests`,
-  `TAPIConfigTests`) run everywhere by default. Define `DARAJA_SKIP_SERVER_TESTS`
+  `TAPIConfigTests`, `TrsRestfulServerTests`) run everywhere by default. Define `DARAJA_SKIP_SERVER_TESTS`
   to exclude them where binding a listening socket is not possible or not
   wanted. The **`ConsoleCI`** build mode is the `Console` mode with that define
   baked in (`lazbuild -B --build-mode=ConsoleCI Unittests.lpi` &rarr;

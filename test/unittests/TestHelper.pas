@@ -68,6 +68,7 @@ uses
   djWebFilterTests,
   djWebFilterChainTests,
   djWebFilterMappingTests,
+  rsRestfulTests,
   djGlobal,
   TestSessions,
   djLogOverSimpleLogger,
@@ -116,6 +117,7 @@ begin
   // optional features
   Tests.AddTest(TTestSuite.Create(TdjDefaultWebComponentTests));
   Tests.AddTest(TTestSuite.Create(TdjNCSALogFilterTests));
+  Tests.AddTest(TTestSuite.Create(TrsRestfulUnitTests));
 
   // Integration suites: these start a real HTTP server on the loopback
   // interface. They run in every runner (console and GUI). Set the
@@ -124,6 +126,7 @@ begin
   {$IFNDEF DARAJA_SKIP_SERVER_TESTS}
   Tests.AddTest(TTestSuite.Create(TSessionTests));
   Tests.AddTest(TTestSuite.Create(TAPIConfigTests));
+  Tests.AddTest(TTestSuite.Create(TrsRestfulServerTests));
   {$IFDEF DARAJA_TEST_HTTPS}
   Tests.AddTest(TTestSuite.Create(THttpsTests));
   {$ENDIF DARAJA_TEST_HTTPS}
@@ -157,6 +160,7 @@ begin
   // optional features
   RegisterTests('', [TdjDefaultWebComponentTests.Suite]);
   RegisterTests('', [TdjNCSALogFilterTests.Suite]);
+  RegisterTests('', [TrsRestfulUnitTests.Suite]);
 
   // Integration suites: these start a real HTTP server on the loopback
   // interface. They run in every runner (text and GUI). Set the
@@ -165,6 +169,7 @@ begin
   {$IFNDEF DARAJA_SKIP_SERVER_TESTS}
   RegisterTests('', [TSessionTests.Suite]);
   RegisterTests('', [TAPIConfigTests.Suite]);
+  RegisterTests('', [TrsRestfulServerTests.Suite]);
   {$IFDEF DARAJA_TEST_HTTPS}
   RegisterTests('', [THttpsTests.Suite]);
   {$ENDIF DARAJA_TEST_HTTPS}

@@ -47,6 +47,43 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
 ### Added
 
+- RESTful web component (optional, from the archived
+  [daraja-restful](https://github.com/michaelJustin/daraja-restful) project):
+  `TdjRestfulComponent` in `source/optional/rsRestfulComponent.pas`, with
+  `rsRoute`, `rsConfiguration` and `rsMediaTypes`. It routes requests by path
+  template (`orders/{id}`), HTTP method, `Content-Type` and `Accept`. Compared
+  with daraja-restful:
+  - Accept negotiation follows RFC 7231: `*/*`, `type/*`, a missing `Accept`
+    header and `q=` weights work. A route that produces `application/json`
+    used to answer 404 to curl's `Accept: */*`. No acceptable route gives 406,
+    no route for the request's `Content-Type` gives 415.
+  - Path parameters are passed to the handler separately (new third handler
+    parameter `PathParams`). They were added to `Request.Params` after the
+    query parameters, so `/orders/42?orderId=999` reached the handler as
+    order 999.
+  - Exceptions in a handler propagate to the framework: logged, generic 500
+    page, context `ErrorHandler`. The exception class and message used to go
+    to the client.
+  - A method that is not a standard HTTP method gives 501 (it was a 500 from
+    a nil lookup). A path with routes for other methods only gives 405 with
+    an `Allow` header, regardless of `Accept`. OPTIONS without a route
+    answers with `Allow`, HEAD falls back to the GET route.
+  - Routes are matched against `TdjServerContext.PathInContext`, not against
+    `Request.Document` with the context cut off by character count. A
+    trailing slash, `..` segments and repeated slashes no longer matter, and
+    a target that leaves the context is not routed. Route paths are now paths
+    inside the context, including the component's mapping (`/api/orders` for
+    a component mapped to `/api/*`).
+  - The component's own error responses are JSON when the client prefers
+    JSON, or accepts JSON and HTML equally and the component produces JSON.
+  - Duplicate routes are detected (the old check compared interface
+    references and never matched), more literal paths win over templates
+    (`orders/new` before `orders/{id}`), and logging uses slf4p's format
+    arguments.
+
+  Covered by the new suites `TrsRestfulUnitTests` and
+  `TrsRestfulServerTests`, with a regression test for each of the bugs
+  above. `demo/20_restful` is a JSON CRUD API built on it.
 - `TdjServerContext.PathInContext`: the normalized request path inside the
   context (always starting with `/`), which filters and components are
   matched against. Code that dispatches on the path should use it instead of
