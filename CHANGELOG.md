@@ -35,6 +35,13 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
   Windows but not to the filter). The component now answers 404 for a path
   that contains `\` or `:`, or has a segment ending with `.` or a space
   (which Windows drops), on every platform.
+- `TdjDefaultWebComponent` (optional) served `/test/PRIVATE/secret.txt` past
+  a filter on `/private/*` on Windows, because filters match paths
+  case-sensitively (as the Servlet specification requires) and Windows
+  opens files case-insensitively, and also by 8.3 short name. Like Tomcat's
+  case check and Jetty's alias check, the component now serves a file on
+  Windows only if every segment of the request path equals the stored name,
+  and answers 404 otherwise.
 - Session IDs were guessable. Indy's default session list builds them from
   `Random` after calling `Randomize`, which reseeds from the clock on every
   call. The new `TdjHTTPSessionList`, which `TdjHTTPServer` now uses, takes

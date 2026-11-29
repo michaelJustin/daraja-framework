@@ -57,7 +57,10 @@ type
    * Requests that would resolve outside the static content directory (path
    * traversal, e.g. "../") are rejected with HTTP 404, and so are names that
    * Windows would read differently from the path that web filters matched
-   * (a '\' or ':' in the path, or a segment ending with '.' or ' ').
+   * (a '\' or ':' in the path, or a segment ending with '.' or ' '). On
+   * Windows, a file is served only if the request names it exactly as
+   * stored, including case (not by 8.3 short name), because web filters
+   * match paths case-sensitively.
    *
    * @note This class is unsupported demonstration code. Review it carefully
    *       before serving untrusted content from disk.
@@ -135,6 +138,76 @@ begin
     end;
   end;
   Result := True;
+end;
+
+{*
+ * Checks that every segment of a path inside BaseDir has exactly the name,
+ * including case, that the file system stores for it.
+ *
+ * Web filters match paths case-sensitively (as the Servlet specification
+ * requires), but Windows opens files case-insensitively and also accepts
+ * 8.3 short names. Without this check, '/PRIVATE/a.txt' or '/PRIVAT~1/a.txt'
+ * would open private/a.txt although a '/private/*' filter did not match.
+ * Like the case check of Tomcat and the alias check of Jetty, a request
+ * whose path differs from the stored name is answered as if the file did
+ * not exist.
+ *
+ * On other platforms the file system itself compares names exactly, so
+ * the function returns True without looking at the disk.
+ *
+ * @param BaseDir the static content directory, with a trailing delimiter
+ * @param Path normalized path inside the context, starting with '/', that
+ *        IsUnambiguousFilePath accepted
+ * @return True if each segment matches the stored name exactly
+ *}
+function HasStoredNames(const BaseDir, Path: string): Boolean;
+{$IFDEF MSWINDOWS}
+var
+  Current: string;
+  Segment: string;
+  Rest: string;
+  P: Integer;
+  SR: TSearchRec;
+{$ENDIF MSWINDOWS}
+begin
+  {$IFDEF MSWINDOWS}
+  Result := False;
+  Current := ExcludeTrailingPathDelimiter(BaseDir);
+  Rest := Copy(Path, 2, MaxInt);
+  while Rest <> '' do
+  begin
+    P := Pos('/', Rest);
+    if P = 0 then
+    begin
+      Segment := Rest;
+      Rest := '';
+    end
+    else
+    begin
+      Segment := Copy(Rest, 1, P - 1);
+      Rest := Copy(Rest, P + 1, MaxInt);
+    end;
+
+    if Segment = '' then
+      Continue;
+
+    // FindFirst reports the stored long name; a wildcard in the segment
+    // finds some other name and fails the comparison as well
+    if FindFirst(Current + PathDelim + Segment, faAnyFile, SR) <> 0 then
+      Exit;
+    try
+      if SR.Name <> Segment then
+        Exit;
+    finally
+      FindClose(SR);
+    end;
+
+    Current := Current + PathDelim + Segment;
+  end;
+  Result := True;
+  {$ELSE}
+  Result := True;
+  {$ENDIF MSWINDOWS}
 end;
 
 { TdjDefaultWebComponent }
@@ -243,6 +316,20 @@ begin
     {$IFDEF DARAJA_LOGGING}
     Logger.Warn('Rejected path outside static content directory: %s',
       [Request.Document]);
+    {$ENDIF DARAJA_LOGGING}
+
+    Exit;
+  end;
+
+  // the filters saw RelFileName, so serve only the file stored under
+  // exactly that name (no other case, no 8.3 short name)
+  if not HasStoredNames(BaseDir, RelFileName) then
+  begin
+    Response.ResponseNo := 404;
+
+    {$IFDEF DARAJA_LOGGING}
+    Logger.Warn('Resource not found (name differs from stored name): %s',
+      [RelFileName]);
     {$ENDIF DARAJA_LOGGING}
 
     Exit;

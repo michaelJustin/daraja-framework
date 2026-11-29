@@ -47,6 +47,7 @@ type
     procedure TestDotDotSemicolonDoesNotBypassContextFilter;
     procedure TestDotDotSemicolonIntoOtherContext;
     procedure TestWindowsPathSpellingsDoNotBypassFilter;
+    procedure TestOtherCaseDoesNotBypassFilter;
     procedure TestHtmlServedInline;
     procedure TestNonHtmlServedInline;
     procedure TestStaticFileSupportsConditionalGet;
@@ -318,6 +319,37 @@ begin
     CheckRawGETResponseCode(404, '/test/private./secret.txt', 'trailing dot');
     CheckRawGETResponseCode(404, '/test/private%20/secret.txt', 'trailing space');
     CheckRawGETResponseCode(404, '/test/private::$INDEX_ALLOCATION/secret.txt', 'NTFS stream syntax');
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TdjDefaultWebComponentTests.TestOtherCaseDoesNotBypassFilter;
+var
+  Server: TdjServer;
+  Context: TdjWebAppContext;
+begin
+  // Filters match case-sensitively, but Windows opens files
+  // case-insensitively and also by 8.3 short name, so /test/PRIVATE/...
+  // served webapps/test/private/secret.txt past the '/private/*' filter.
+  // As in Tomcat and Jetty, only the stored name is served.
+  Server := TdjServer.Create;
+  try
+    Context := TdjWebAppContext.Create('test');
+    Context.Add(TdjDefaultWebComponent, '/');
+    Context.Add(TDenyFilter, '/private/*');
+    Server.Add(Context);
+    Server.Start;
+
+    CheckRawGETResponseCode(200, '/test/static.html', 'public file');
+    CheckRawGETResponseCode(403, '/test/private/secret.txt', 'direct request');
+    CheckRawGETResponseCode(403, '/test/private/SECRET.TXT', 'filtered before the file lookup');
+
+    CheckRawGETResponseCode(404, '/test/PRIVATE/secret.txt', 'upper-case directory');
+    CheckRawGETResponseCode(404, '/test/Private/secret.txt', 'mixed-case directory');
+    CheckRawGETResponseCode(404, '/test/PRIVAT~1/secret.txt', '8.3 short name');
+    CheckRawGETResponseCode(404, '/test/priv*/secret.txt', 'wildcard');
+    CheckRawGETResponseCode(404, '/test/STATIC.HTML', 'public file in other case');
   finally
     Server.Free;
   end;
