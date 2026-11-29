@@ -202,6 +202,10 @@ begin
 
     AResponseInfo.ResponseNo := HTTP_NOT_HANDLED;
 
+    // a session that Indy started itself (AutoStartSession) already has its
+    // cookie in the response
+    FHTTPServer.HardenSessionCookie(AContext, AResponseInfo);
+
     // Handle the request
     Handler.Handle(ARequestInfo.Document, AContext as TdjServerContext,
       ARequestInfo, AResponseInfo);

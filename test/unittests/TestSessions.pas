@@ -52,14 +52,96 @@ type
     // check POST has session -------------------------------------------------
     procedure TestPostHasSession;
 
+    // session ID and cookie hardening ----------------------------------------
+    procedure TestSessionIDIsLongRandomHex;
+    procedure TestSessionCookieAttributesOnDemand;
+    procedure TestSessionCookieAttributesAutoSessionContext;
+    procedure TestSessionCookieAttributesIndyAutoStart;
+    procedure TestSessionCookieSecureAndStrict;
+    procedure TestSessionCookieHttpOnlyCanBeDisabled;
+
   end;
 
 implementation
 
 uses
   djWebAppContext, djServerContext, djInterfaces, djWebComponent, djServer,
-  djHandlerWrapper, djHTTPConnector, djTypes,
+  djHandlerWrapper, djHTTPConnector, djHTTPServer, djTypes,
+  IdHTTP,
   Dialogs, SysUtils, Classes;
+
+{*
+ * GET the URL and return the Set-Cookie header of the response ('' if none).
+ *}
+function GetSetCookie(const URL: string): string;
+var
+  HTTP: TIdHTTP;
+begin
+  HTTP := TIdHTTP.Create(nil);
+  try
+    HTTP.Get('http://127.0.0.1:8080' + URL);
+    Result := HTTP.Response.RawHeaders.Values['Set-Cookie'];
+  finally
+    HTTP.Free;
+  end;
+end;
+
+function IsLowerHex(const S: string): Boolean;
+var
+  I: Integer;
+begin
+  Result := S <> '';
+  for I := 1 to Length(S) do
+  begin
+    if not CharInSet(S[I], ['0'..'9', 'a'..'f']) then
+    begin
+      Result := False;
+      Exit;
+    end;
+  end;
+end;
+
+{*
+ * The cookie value: the text between the first '=' and the first ';'.
+ *}
+function CookieValue(const SetCookie: string): string;
+var
+  P: Integer;
+begin
+  Result := Copy(SetCookie, Pos('=', SetCookie) + 1, MaxInt);
+  P := Pos(';', Result);
+  if P > 0 then
+    Result := Copy(Result, 1, P - 1);
+end;
+
+{*
+ * True if the Set-Cookie header has the attribute (case-insensitive), for
+ * example 'HttpOnly' or 'SameSite=Lax'.
+ *}
+function HasAttribute(const SetCookie, Attribute: string): Boolean;
+var
+  Parts: TStrings;
+  I: Integer;
+begin
+  Result := False;
+  Parts := TStringList.Create;
+  try
+    Parts.Delimiter := ';';
+    Parts.StrictDelimiter := True;
+    Parts.DelimitedText := SetCookie;
+    // skip the name=value pair
+    for I := 1 to Parts.Count - 1 do
+    begin
+      if SameText(Trim(Parts[I]), Attribute) then
+      begin
+        Result := True;
+        Exit;
+      end;
+    end;
+  finally
+    Parts.Free;
+  end;
+end;
 
 type
   TExamplePage = class(TdjWebComponent)
@@ -258,6 +340,171 @@ begin
 
     CheckPOSTResponseEquals('success', '/post/hello');
 
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TSessionTests.TestSessionIDIsLongRandomHex;
+var
+  IDs: TStringList;
+  ID: string;
+  I: Integer;
+begin
+  // Indy's default IDs are 15 characters from Random, reseeded from the
+  // clock on every call; Daraja's come from the OS CSPRNG (256 bits).
+  IDs := TStringList.Create;
+  try
+    IDs.Sorted := True;
+    IDs.Duplicates := dupError;
+    for I := 1 to 1000 do
+    begin
+      ID := TdjHTTPSessionList.NewSessionID;
+      CheckEquals(64, Length(ID), 'length');
+      CheckTrue(IsLowerHex(ID), 'hex: ' + ID);
+      IDs.Add(ID); // raises EStringListError on a duplicate
+    end;
+  finally
+    IDs.Free;
+  end;
+end;
+
+procedure TSessionTests.TestSessionCookieAttributesOnDemand;
+var
+  Server: TdjServer;
+  Context: TdjWebAppContext;
+  SetCookie: string;
+begin
+  // a session created by GetSession in a web component
+  Server := TdjServer.Create;
+  try
+    Context := TdjWebAppContext.Create('get');
+    Context.Add(TSessionComponent, '/hello');
+    Server.Add(Context);
+    Server.Start;
+
+    SetCookie := GetSetCookie('/get/hello');
+
+    CheckTrue(IsLowerHex(CookieValue(SetCookie)), 'random hex ID: ' + SetCookie);
+    CheckEquals(64, Length(CookieValue(SetCookie)), 'ID length: ' + SetCookie);
+    CheckTrue(HasAttribute(SetCookie, 'HttpOnly'), 'HttpOnly: ' + SetCookie);
+    CheckTrue(HasAttribute(SetCookie, 'SameSite=Lax'), 'SameSite: ' + SetCookie);
+    CheckFalse(HasAttribute(SetCookie, 'Secure'), 'not Secure over HTTP: ' + SetCookie);
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TSessionTests.TestSessionCookieAttributesAutoSessionContext;
+var
+  Server: TdjServer;
+  Context: TdjWebAppContext;
+  SetCookie: string;
+begin
+  // a session started by a context created with Sessions = True
+  Server := TdjServer.Create;
+  try
+    Context := TdjWebAppContext.Create('session', True);
+    Context.Add(TExamplePage, '/example');
+    Server.Add(Context);
+    Server.Start;
+
+    SetCookie := GetSetCookie('/session/example');
+
+    CheckEquals(64, Length(CookieValue(SetCookie)), 'ID length: ' + SetCookie);
+    CheckTrue(HasAttribute(SetCookie, 'HttpOnly'), 'HttpOnly: ' + SetCookie);
+    CheckTrue(HasAttribute(SetCookie, 'SameSite=Lax'), 'SameSite: ' + SetCookie);
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TSessionTests.TestSessionCookieAttributesIndyAutoStart;
+var
+  Server: TdjServer;
+  Connector: TdjHTTPConnector;
+  SetCookie: string;
+begin
+  // a session that Indy starts itself, before Daraja sees the request
+  Server := TdjServer.Create;
+  try
+    Server.AddHandler(TSessionDetector.Create);
+
+    Connector := TdjHTTPConnector.Create(Server.Handler);
+    Connector.Host := '127.0.0.1';
+    Connector.Port := 8080;
+    Connector.HTTPServer.AutoStartSession := True;
+    Server.AddConnector(Connector);
+
+    Server.Start;
+
+    SetCookie := GetSetCookie('/test');
+
+    CheckEquals(64, Length(CookieValue(SetCookie)), 'ID length: ' + SetCookie);
+    CheckTrue(HasAttribute(SetCookie, 'HttpOnly'), 'HttpOnly: ' + SetCookie);
+    CheckTrue(HasAttribute(SetCookie, 'SameSite=Lax'), 'SameSite: ' + SetCookie);
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TSessionTests.TestSessionCookieSecureAndStrict;
+var
+  Server: TdjServer;
+  Connector: TdjHTTPConnector;
+  Context: TdjWebAppContext;
+  SetCookie: string;
+begin
+  // behind a TLS-terminating proxy the cookie must be Secure although the
+  // request reaches Daraja over plain HTTP
+  Server := TdjServer.Create;
+  try
+    Connector := TdjHTTPConnector.Create(Server.Handler);
+    Connector.Host := '127.0.0.1';
+    Connector.Port := 8080;
+    Connector.HTTPServer.SessionCookieSecure := True;
+    Connector.HTTPServer.SessionCookieSameSite := 'Strict';
+    Server.AddConnector(Connector);
+
+    Context := TdjWebAppContext.Create('get');
+    Context.Add(TSessionComponent, '/hello');
+    Server.Add(Context);
+    Server.Start;
+
+    SetCookie := GetSetCookie('/get/hello');
+
+    CheckTrue(HasAttribute(SetCookie, 'Secure'), 'Secure: ' + SetCookie);
+    CheckTrue(HasAttribute(SetCookie, 'SameSite=Strict'), 'SameSite: ' + SetCookie);
+    CheckTrue(HasAttribute(SetCookie, 'HttpOnly'), 'HttpOnly: ' + SetCookie);
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TSessionTests.TestSessionCookieHttpOnlyCanBeDisabled;
+var
+  Server: TdjServer;
+  Connector: TdjHTTPConnector;
+  Context: TdjWebAppContext;
+  SetCookie: string;
+begin
+  Server := TdjServer.Create;
+  try
+    Connector := TdjHTTPConnector.Create(Server.Handler);
+    Connector.Host := '127.0.0.1';
+    Connector.Port := 8080;
+    Connector.HTTPServer.SessionCookieHttpOnly := False;
+    Server.AddConnector(Connector);
+
+    Context := TdjWebAppContext.Create('get');
+    Context.Add(TSessionComponent, '/hello');
+    Server.Add(Context);
+    Server.Start;
+
+    SetCookie := GetSetCookie('/get/hello');
+
+    CheckFalse(HasAttribute(SetCookie, 'HttpOnly'), 'HttpOnly: ' + SetCookie);
+    CheckTrue(HasAttribute(SetCookie, 'SameSite=Lax'), 'SameSite: ' + SetCookie);
   finally
     Server.Free;
   end;
