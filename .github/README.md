@@ -35,11 +35,13 @@ __Daraja__ is a compact and flexible HTTP server application framework for Objec
  - **Contexts** &mdash; group resources under a base path with their own init parameters
  - **HTTP sessions** &mdash; server-side session state with configurable timeout
  - **Static content** &mdash; serve files from a directory with path-traversal protection (`TdjDefaultWebComponent`, see the note below)
+ - **RESTful routing** &mdash; path templates (`orders/{id}`), routing by HTTP method, and `Accept` / `Content-Type` negotiation (`TdjRestfulComponent`, see the note below)
  - **Optional helpers** &mdash; NCSA access logging and request-statistics filters
  - **Dual compiler support** &mdash; one codebase for Delphi 2009+ and Lazarus 4.x / FPC 3.2.x
  - **AGPL or commercial** &mdash; 100% open source, with a commercial license available
 
-The static-content web component and the helper filters live in
+The static-content web component, the RESTful web component and the helper
+filters live in
 [`source/optional/`](../source/optional/), which is unsupported example code:
 review it before using it to serve untrusted content.
 
@@ -148,7 +150,7 @@ end;
 
 Full source: [demo/01_helloworld/MainUnit.pas](../demo/01_helloworld/MainUnit.pas).
 More runnable examples &mdash; sessions, filters, static content, server-sent
-events, OpenID Connect &mdash; are in [demo/](../demo/).
+events, OpenID Connect, a RESTful JSON API &mdash; are in [demo/](../demo/).
 
 #### Test with curl:
 
@@ -164,6 +166,43 @@ Hello, World!
 ```
 
 (The `charset=ISO-8859-1` is appended automatically by Indy; the example code only sets `text/plain`.)
+
+### RESTful routing
+
+For APIs, the optional `TdjRestfulComponent`
+([source/optional/rsRestfulComponent.pas](../source/optional/rsRestfulComponent.pas))
+routes requests by path template, HTTP method and media type. Routes are
+registered in `Init`; route paths are paths inside the context:
+
+```pascal
+procedure TOrdersResource.Init(const Config: IWebComponentConfig);
+begin
+  inherited;
+
+  &Path('/api/orders');
+  Produces('application/json');
+  GET(ListOrders);                 // GET /api/orders
+
+  &Path('{id}');
+  Produces('application/json');
+  GET(GetOrder);                   // GET /api/orders/42
+end;
+
+procedure TOrdersResource.GetOrder(Request: TdjRequest; Response: TdjResponse;
+  PathParams: TStrings);
+begin
+  // path parameters are kept apart from the query parameters in Request.Params
+  Response.ContentText := Format('{"id":%s}', [PathParams.Values['id']]);
+end;
+
+// registration: the mapping covers the route paths
+Context.Add(TOrdersResource, '/api/*');
+```
+
+The component answers by itself with 404, 405 (with an `Allow` header), 406,
+415 or 501 when no route fits, with a JSON body for clients that prefer JSON.
+Exceptions in a handler go to the framework's normal error handling. Full
+example: [demo/20_restful](../demo/20_restful/).
 
 ## Documentation
 
