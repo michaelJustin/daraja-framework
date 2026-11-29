@@ -103,6 +103,29 @@ type
     class function Normalize(const Target: string; out Normalized: string): Boolean;
 
     {*
+     * Gets the part of a normalized request target that lies inside a
+     * context.
+     *
+     * The context prefix is removed only after checking that the target
+     * really starts with it, on a segment boundary. A target that has left
+     * the context (for example `/admin/../other/x` once normalized to
+     * `/other/x`) is not inside the `admin` context, and the function
+     * returns False instead of cutting a fixed number of characters off it.
+     *
+     * The result always starts with `/`. The bare context root (`/admin`)
+     * yields `/`, so filters mapped to `/*` apply to it as well.
+     *
+     * @param NormalizedTarget a target already canonicalized by Normalize
+     * @param ContextPath the context name, without slashes; empty for the
+     *        root context
+     * @param PathInContext the path inside the context, valid only if this
+     *        function returns True
+     * @return True if NormalizedTarget lies inside the context
+     *}
+    class function GetPathInContext(const NormalizedTarget, ContextPath: string;
+      out PathInContext: string): Boolean;
+
+    {*
      * Check if a mapping path exists.
      * This procedure throws a EDarajaMappingException if the URL pattern is already registered for this context.
      *
@@ -233,6 +256,42 @@ begin
       Normalized := '/';
   finally
     Segments.Free;
+  end;
+end;
+
+class function TdjPathMap.GetPathInContext(const NormalizedTarget,
+  ContextPath: string; out PathInContext: string): Boolean;
+var
+  Prefix: string;
+begin
+  Result := False;
+  PathInContext := '';
+
+  // only absolute paths are routable ('*' is the OPTIONS-only target)
+  if Pos('/', NormalizedTarget) <> 1 then
+    Exit;
+
+  if ContextPath = '' then
+  begin
+    // root context
+    PathInContext := NormalizedTarget;
+    Result := True;
+    Exit;
+  end;
+
+  Prefix := '/' + ContextPath;
+
+  if NormalizedTarget = Prefix then
+  begin
+    // bare context root
+    PathInContext := '/';
+    Result := True;
+  end
+  else if Pos(Prefix + '/', NormalizedTarget) = 1 then
+  begin
+    // keep the slash that follows the context name
+    PathInContext := Copy(NormalizedTarget, Length(Prefix) + 1, MaxInt);
+    Result := True;
   end;
 end;
 

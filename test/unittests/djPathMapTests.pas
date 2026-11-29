@@ -49,6 +49,7 @@ type
 
     procedure TestNormalize;
     procedure TestNormalizeRejectsControlChars;
+    procedure TestGetPathInContext;
   end;
 
 implementation
@@ -275,6 +276,38 @@ begin
   end;
 end;
 
+procedure TdjPathMapTests.TestGetPathInContext;
+var
+  P: string;
+begin
+  // root context: the whole (absolute) target
+  CheckTrue(TdjPathMap.GetPathInContext('/', '', P));
+  CheckEquals('/', P);
+  CheckTrue(TdjPathMap.GetPathInContext('/a/b.json', '', P));
+  CheckEquals('/a/b.json', P);
+  CheckFalse(TdjPathMap.GetPathInContext('*', '', P), 'OPTIONS * is no path');
+  CheckFalse(TdjPathMap.GetPathInContext('', '', P), 'empty target');
+
+  // named context
+  CheckTrue(TdjPathMap.GetPathInContext('/admin/x.json', 'admin', P));
+  CheckEquals('/x.json', P);
+  CheckTrue(TdjPathMap.GetPathInContext('/admin/a/b', 'admin', P));
+  CheckEquals('/a/b', P);
+  CheckTrue(TdjPathMap.GetPathInContext('/admin', 'admin', P));
+  CheckEquals('/', P, 'bare context root');
+
+  // targets outside the context are rejected, not cut by character count
+  CheckFalse(TdjPathMap.GetPathInContext('/abcdefg/x.json', 'admin', P),
+    'normalized form of /admin/../abcdefg/x.json');
+  CheckEquals('', P);
+  CheckFalse(TdjPathMap.GetPathInContext('/adminx/x.json', 'admin', P),
+    'context name is only a prefix of the first segment');
+  CheckFalse(TdjPathMap.GetPathInContext('/x/admin/x.json', 'admin', P));
+  CheckFalse(TdjPathMap.GetPathInContext('/', 'admin', P));
+  CheckFalse(TdjPathMap.GetPathInContext('/Admin/x.json', 'admin', P),
+    'context names are case-sensitive');
+end;
+
 procedure TdjPathMapTests.TestNormalize;
 var
   Normalized: string;
@@ -319,6 +352,14 @@ begin
 
   CheckTrue(TdjPathMap.Normalize('//admin/x', Normalized));
   CheckEquals('/admin/x', Normalized);
+
+  // '..;' is still a dot-dot segment once the path parameter is stripped
+  CheckTrue(TdjPathMap.Normalize('/admin/..;/abcdefg/x.json', Normalized));
+  CheckEquals('/abcdefg/x.json', Normalized);
+
+  // a trailing slash is dropped
+  CheckTrue(TdjPathMap.Normalize('/admin/x.json/', Normalized));
+  CheckEquals('/admin/x.json', Normalized);
 
   CheckTrue(TdjPathMap.Normalize('/admin/../admin/x', Normalized));
   CheckEquals('/admin/x', Normalized);

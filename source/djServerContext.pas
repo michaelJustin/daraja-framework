@@ -47,7 +47,23 @@ type
     FLastErrorStatusCode: Integer;
     FLastErrorExceptionClass: string;
     FLastErrorExceptionMessage: string;
+    FPathInContext: string;
   public
+    {*
+     * The normalized request path inside the context that handles the
+     * current request, for example `/orders/42` for `GET /shop/orders/42`
+     * in context `shop`.
+     *
+     * It has `.` and `..` segments, repeated slashes and `;` path
+     * parameters removed (see TdjPathMap.Normalize), always starts with `/`,
+     * and is `/` for the bare context root. Web filters and web components
+     * are matched against this path, so code that dispatches on the path
+     * should use it rather than parsing the raw `Request.Document`.
+     *
+     * Set by the web component handler before filters and components run.
+     *}
+    property PathInContext: string read FPathInContext write FPathInContext;
+
     {*
      * The HTTP status code set for the exception described by
      * LastErrorExceptionClass/LastErrorExceptionMessage.

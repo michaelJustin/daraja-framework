@@ -137,6 +137,13 @@ type
 
     procedure Upload(URL: string; const SourceFile: string);
 
+    {*
+     * Sends a GET request with the request target exactly as given (no
+     * client-side path cleanup, unlike TIdHTTP) and checks the status code.
+     *}
+    procedure CheckRawGETResponseCode(Expected: Integer;
+      const RequestTarget: string; msg: string = '');
+
   strict private
     // prefix a path-only URL with the default test server base URL
     function ResolveURL(const URL: string): string;
@@ -150,7 +157,10 @@ type
 implementation
 
 uses
-  Classes;
+  {$IFDEF FPC}{$NOTES OFF}{$ENDIF}{$HINTS OFF}{$WARNINGS OFF}
+  IdTCPClient,
+  {$IFDEF FPC}{$ELSE}{$HINTS ON}{$WARNINGS ON}{$ENDIF}
+  Classes, SysUtils;
 
 resourcestring
   StrHttp127001 = 'http://127.0.0.1:8080';
@@ -411,6 +421,35 @@ begin
 
   IdHTTP.Get(URL, [404]);
   CheckEquals(404, IdHTTP.ResponseCode, msg);
+end;
+
+procedure THTTPTestCase.CheckRawGETResponseCode(Expected: Integer;
+  const RequestTarget: string; msg: string);
+var
+  Client: TIdTCPClient;
+  StatusLine: string;
+  Actual: Integer;
+begin
+  Client := TIdTCPClient.Create(nil);
+  try
+    Client.Host := '127.0.0.1';
+    Client.Port := 8080;
+    Client.Connect;
+    try
+      Client.IOHandler.Write('GET ' + RequestTarget + ' HTTP/1.1' + EOL
+        + 'Host: 127.0.0.1:8080' + EOL
+        + 'Connection: close' + EOL + EOL);
+      // 'HTTP/1.1 403 Forbidden'
+      StatusLine := Client.IOHandler.ReadLn;
+    finally
+      Client.Disconnect;
+    end;
+  finally
+    Client.Free;
+  end;
+
+  Actual := StrToIntDef(Copy(StatusLine, Pos(' ', StatusLine) + 1, 3), -1);
+  CheckEquals(Expected, Actual, msg + ' (' + RequestTarget + ')');
 end;
 
 procedure THTTPTestCase.CheckGETResponse405(URL: string; msg: string);
