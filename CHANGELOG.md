@@ -8,6 +8,10 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
 ## [Unreleased]
 
+### Internal
+
+- Version constant set to `3.6.0-SNAPSHOT`.
+
 ## [3.5.0] - 2026-11-29
 
 ### Security
@@ -23,32 +27,32 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
   The context is now chosen from the normalized target, and the context is
   stripped only after checking the prefix on a segment boundary (new
   `TdjPathMap.GetPathInContext`). A target that has left a context is
-  handled by the context it addresses, or answered with 404.
+  handled by the context it addresses, or answered with 404. (#571)
 - The bare context root (`/admin` or `/admin/`) skipped all filters,
   because its path inside the context was empty. It is now `/`, so filters
-  mapped to `/*` apply to it.
+  mapped to `/*` apply to it. (#571)
 - `TdjDefaultWebComponent` (optional) also stripped the context from the raw
   `Request.Document` by character count. It now uses the normalized path
-  inside the context as well.
+  inside the context as well. (#571)
 - `TdjDefaultWebComponent` (optional) served a file whose name Windows reads
   differently from the path that web filters were matched against. With a
   filter on `/private/*`, `GET /test/x%5C..%5Cprivate%5Csecret.txt` returned
   `webapps/test/private/secret.txt` (an encoded `\` is a path separator to
   Windows but not to the filter). The component now answers 404 for a path
   that contains `\` or `:`, or has a segment ending with `.` or a space
-  (which Windows drops), on every platform.
+  (which Windows drops), on every platform. (#573)
 - `TdjDefaultWebComponent` (optional) served `/test/PRIVATE/secret.txt` past
   a filter on `/private/*` on Windows, because filters match paths
   case-sensitively (as the Servlet specification requires) and Windows
   opens files case-insensitively, and also by 8.3 short name. Like Tomcat's
   case check and Jetty's alias check, the component now serves a file on
   Windows only if every segment of the request path equals the stored name,
-  and answers 404 otherwise.
-- Session IDs were guessable. Indy's default session list builds them from
+  and answers 404 otherwise. (#573)
+- Session IDs were predictable. Indy's default session list builds them from
   `Random` after calling `Randomize`, which reseeds from the clock on every
   call. The new `TdjHTTPSessionList`, which `TdjHTTPServer` now uses, takes
   256 bits from the operating system's CSPRNG (`RtlGenRandom` on Windows,
-  `/dev/urandom` elsewhere) and writes them as 64 hex characters.
+  `/dev/urandom` elsewhere) and writes them as 64 hex characters. (#573)
 - The session cookie had no attributes besides `Path`. It now has
   `HttpOnly` and `SameSite=Lax`, and `Secure` when the request came in over
   TLS. New `TdjHTTPServer` properties `SessionCookieHttpOnly`,
@@ -56,7 +60,7 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
   TLS-terminating proxy) change this. The attributes are set on sessions
   created by `GetSession`, by contexts created with sessions enabled, and by
   Indy's `AutoStartSession`. This uses `TIdCookie.SameSite`, which Indy has
-  had since April 2023.
+  had since April 2023. (#573)
 - `TdjNCSALogFilter` (optional) wrote the client-controlled request values
   into its access-log line unescaped. The user name from an
   `Authorization: Basic` header can contain line breaks, so a client could
@@ -112,11 +116,11 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
   Covered by the new suites `TrsRestfulUnitTests` and
   `TrsRestfulServerTests`, with a regression test for each of the bugs
-  above. `demo/20_restful` is a JSON CRUD API built on it.
+  above. `demo/20_restful` is a JSON CRUD API built on it. (#572)
 - `TdjServerContext.PathInContext`: the normalized request path inside the
   context (always starting with `/`), which filters and components are
   matched against. Code that dispatches on the path should use it instead of
-  parsing `Request.Document`.
+  parsing `Request.Document`. (#571)
 - Start-up banner: on `Server.Start`, console applications now print "daraja"
   as ASCII art followed by `HTTP server framework <version>`. It is written at
   most once per process and only when `System.IsConsole` is true. Disable it
@@ -130,7 +134,7 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
   ([slf4p#97](https://github.com/michaelJustin/slf4p/issues/97)).
 - Requires an Indy build from April 2023 or later, for
   `TIdCookie.SameSite` (session cookie attributes). Every 10.6.3 build has
-  it; a 10.6.2 snapshot from before April 2023 no longer compiles.
+  it; a 10.6.2 snapshot from before April 2023 no longer compiles. (#573)
 
 ### Fixed
 
