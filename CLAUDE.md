@@ -14,7 +14,7 @@ Compact HTTP server application framework for Object Pascal. Targets **Delphi
 
 Expected as **siblings of this repository directory**:
 
-- `Indy/Lib/{Core,Protocols,System}` — Indy 10.6.2 / 10.6.3 (use this checkout,
+- `Indy/Lib/{Core,Protocols,System}` — Indy 10.6.3, or 10.6.2 from April 2023 on (use this checkout,
   not the one bundled with Delphi — older bundled versions lack `hcPATCH`).
 - `slf4p/src/main` — Simple Logging Facade for Pascal.
 
