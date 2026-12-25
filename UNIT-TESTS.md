@@ -105,7 +105,7 @@ warnings are expected (W1036 `LCloseConnection`, W1035 SSPI).
   to exclude them where binding a listening socket is not possible or not
   wanted. The **`ConsoleCI`** build mode is the `Console` mode with that define
   baked in (`lazbuild -B --build-mode=ConsoleCI Unittests.lpi` &rarr;
-  `UnittestsConsoleCI`); CI builds it. The define lives in a build mode rather
+  `UnittestsConsoleCI`); the fast CI jobs build it. The define lives in a build mode rather
   than a `lazbuild --opt=-d...` flag because `--opt` was rejected by the
   `lazbuild` of the day (Lazarus 3.0); newer versions accept it, but the build
   mode keeps the CI invocation working on either.
@@ -131,9 +131,15 @@ links the LCL). After the tests,
 the workflow compiles all demos with a Lazarus project (it does not run them).
 Delphi is not covered in CI.
 
-CI builds the `ConsoleCI` mode, so the loopback-server integration suites
-(`TSessionTests`, `TAPIConfigTests`) do **not** run in CI. Run `run-fpc` /
-`run-delphi` locally before merging to exercise them.
+For each system, two jobs run at the same time:
+
+- `fpc (<system>)` builds the `ConsoleCI` mode, without the suites that start a
+  loopback HTTP server, and gives a result quickly. It also compiles the demos.
+- `fpc (<system>, all tests)` builds the `Console` mode and runs the whole
+  suite. It does not check `heaptrace.log`.
+
+Run `run-delphi` locally before merging, and check `heaptrace.log` after
+`run-fpc`.
 
 ## Notes
 
