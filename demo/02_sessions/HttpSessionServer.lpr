@@ -31,6 +31,7 @@ program HttpSessionServer;
 {$APPTYPE CONSOLE}
 
 uses
+  {$IFDEF UNIX}cthreads,{$ENDIF}
   SessionDemoResource in 'SessionDemoResource.pas',
   MainUnit in 'MainUnit.pas';
 

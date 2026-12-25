@@ -35,8 +35,7 @@ You must supply your own Google Cloud project. The `ClientId` constant in
 ## Build & run
 
 * **Delphi:** compile `GoogleRefreshTokenExample.dpr`.
-* **Lazarus / FPC:** compile the same `.dpr` with FPC in Delphi mode, adding the
-  `source`, `source/optional`, Indy and JsonDataObjects search paths.
+* **Lazarus / FPC:** open or build `GoogleRefreshTokenExample.lpi`.
 
 Run the executable (port 80 must be free) and press Enter in the console to stop.
 The bundled OpenSSL DLLs (`libeay32.dll`, `ssleay32.dll`) are required for Indy's
@@ -46,7 +45,7 @@ HTTPS calls.
 
 * [Daraja HTTP Framework](https://github.com/michaelJustin/daraja-framework) (`source` + `source/optional`)
 * [Indy](https://github.com/IndySockets) 10.6.3 + [OpenSSL binaries](https://github.com/IndySockets/OpenSSL-Binaries)
-* [JsonDataObjects](https://github.com/ahausladen/JsonDataObjects)
+* [JsonDataObjects](https://github.com/ahausladen/JsonDataObjects) (Delphi only; FPC uses `fpjson`)
 * Delphi 2009+ or Lazarus / FPC 3.2
 
 ## Security notes

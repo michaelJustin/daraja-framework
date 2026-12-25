@@ -31,6 +31,7 @@ program BinaryResponseServer;
 {$APPTYPE CONSOLE}
 
 uses
+  {$IFDEF UNIX}cthreads,{$ENDIF}
   BinaryResource in 'BinaryResource.pas',
   MainUnit in 'MainUnit.pas';
 

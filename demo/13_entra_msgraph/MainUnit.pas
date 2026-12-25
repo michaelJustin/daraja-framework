@@ -41,7 +41,7 @@ uses
   AuthResponseResource,
   RootResource,
   djServer, djWebAppContext, djNCSALogFilter,
-  ShellAPI, SysUtils;
+  {$IFDEF MSWINDOWS}ShellAPI,{$ENDIF} SysUtils;
 
 procedure Demo;
 const
@@ -76,9 +76,12 @@ begin
       Server.Add(Context);
       Server.Start;
 
+      {$IFDEF MSWINDOWS}
       ShellExecute(0, 'open', PChar('http://127.0.0.1/index.html'), '', '', 0);
-
       WriteLn('Server is running, launching web browser ...');
+      {$ELSE}
+      WriteLn('Server is running, please open http://127.0.0.1/index.html');
+      {$ENDIF}
       WriteLn('Hit enter to terminate.');
     except
       on E: Exception do WriteLn(E.Message);

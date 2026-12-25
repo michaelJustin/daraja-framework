@@ -5,11 +5,13 @@ on:
     branches: [master]
     paths:
       - 'source/**'
+      - 'demo/**'
       - 'test/**'
       - '.github/workflows/tests.yml'
   pull_request:
     paths:
       - 'source/**'
+      - 'demo/**'
       - 'test/**'
       - '.github/workflows/tests.yml'
   workflow_dispatch:
@@ -105,4 +107,22 @@ jobs:
             xvfb-run --auto-servernum "$exe" --all --format=plain
           else
             "$exe" --all --format=plain
+          fi
+
+      # Compiles every demo with a Lazarus project, without running it. All
+      # demos are built even if one of them fails.
+      - name: Build the demos
+        if: ${{ !cancelled() }}
+        working-directory: daraja-framework/demo
+        shell: bash
+        run: |
+          failed=()
+          for project in */*.lpi; do
+            echo "::group::$project"
+            lazbuild -B "$project" || failed+=("$project")
+            echo "::endgroup::"
+          done
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "::error::Demos which do not compile: ${failed[*]}"
+            exit 1
           fi

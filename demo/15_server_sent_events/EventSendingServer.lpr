@@ -31,6 +31,7 @@ program EventSendingServer;
 {$APPTYPE CONSOLE}
 
 uses
+  {$IFDEF UNIX}cthreads,{$ENDIF}
   HomeResource in 'HomeResource.pas',
   PingResource in 'PingResource.pas',
   MainUnit in 'MainUnit.pas';
