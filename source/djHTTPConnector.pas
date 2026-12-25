@@ -195,6 +195,17 @@ end;
 procedure TdjHTTPConnector.OnCommand(AContext: TIdContext;
   ARequestInfo: TdjRequest; AResponseInfo: TdjResponse);
 begin
+  // Indy answers an HTTP/1.1 request without Host header with 400, but
+  // processes the request nevertheless.
+  if AResponseInfo.HeaderHasBeenWritten then
+  begin
+    {$IFDEF DARAJA_LOGGING}
+    Logger.Debug('Request has already been answered with %d',
+      [AResponseInfo.ResponseNo]);
+    {$ENDIF DARAJA_LOGGING}
+    Exit;
+  end;
+
   try
     {$IFDEF DARAJA_LOGGING}
     Logger.Trace('OnCommand %s', [ARequestInfo.Document]);

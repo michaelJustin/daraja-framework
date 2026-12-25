@@ -601,11 +601,26 @@ begin
   CheckNotHandled('control characters');
 end;
 
-// The component is called nevertheless, see issue #595.
+// Indy sends the status, but still processes the request.
 procedure TMalformedRequestTests.TestMissingHost;
 begin
-  Send('GET /echo HTTP/1.1'#13#10 + CLOSE + #13#10);
-  CheckStatus('400');
+  Send('GET /echo HTTP/1.1'#13#10#13#10 + GET_NEXT, 'GET');
+  CheckStatus('400', 'GET');
+  CheckNotHandled('GET');
+  CheckTrue(Pos('400 Bad Request</B>', FResponse) > 0, FResponse);
+
+  Send('POST /echo HTTP/1.1'#13#10'Content-Length: 3'#13#10#13#10'abc', 'POST');
+  CheckStatus('400', 'POST');
+  CheckNotHandled('POST');
+
+  Send('PUT /echo HTTP/1.1'#13#10'Host:'#13#10'Content-Length: 3'#13#10#13#10
+    + 'abc', 'empty');
+  CheckStatus('400', 'empty');
+  CheckNotHandled('empty');
+
+  // not required for HTTP/1.0
+  Send('GET /echo HTTP/1.0'#13#10#13#10, 'HTTP/1.0');
+  CheckStatus('200', 'HTTP/1.0');
 end;
 
 procedure TMalformedRequestTests.TestDisconnectInHeaders;
