@@ -8,6 +8,10 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
 ## [Unreleased]
 
+### Internal
+
+- Version constant set to `3.7.0-SNAPSHOT`.
+
 ## [3.6.0] - 2026-12-25
 
 ### Security
