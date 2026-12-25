@@ -8,13 +8,22 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
 ## [Unreleased]
 
-### Added
+## [3.6.0] - 2026-12-25
 
-- CORS filter (optional): `TdjCorsFilter` in `source/optional/djCorsFilter.pas`
-  lets browser applications from other origins use a server. It is configured
-  with init parameters, allows no origin by default, and answers preflight
-  requests. `demo/20_restful` shows it with a web page from another
-  origin. (#582, #590)
+### Security
+
+- Requests with an ambiguous body length are answered with 400 before the body
+  is read, and the connection is closed. This protects against request
+  smuggling behind a proxy. Refused are `Content-Length` together with
+  `Transfer-Encoding`, repeated headers, a `Content-Length` which is not a
+  decimal number, any `Transfer-Encoding` other than `chunked`, and white space
+  around these header names. An invalid `Content-Length` was answered with 411
+  before. (#594)
+- An HTTP/1.1 request without `Host` header was answered with 400, but the Web
+  Component was still called, and its content was sent after the headers of the
+  400 response. The request is no longer handled. (#595)
+- If a read timeout occurs in the request headers, the connection is closed.
+  Before, the request was processed with incomplete headers. (#584)
 - `TdjHTTPServer.MaxSessions` limits the number of HTTP sessions. While the
   limit is reached, requests which need a new session are answered with 503,
   existing sessions are not affected, and a warning is logged at most once per
@@ -24,19 +33,18 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
   requests with a larger body with 413, also if the body is chunked. Both are
   off by default (0). (#584)
 
+### Added
+
+- CORS filter (optional): `TdjCorsFilter` in `source/optional/djCorsFilter.pas`
+  lets browser applications from other origins use a server. It is configured
+  with init parameters, allows no origin by default, and answers preflight
+  requests. `demo/20_restful` shows it with a web page from another
+  origin. (#582, #590)
+
 ### Changed
 
-- If a read timeout occurs in the request headers, the connection is closed.
-  Before, the request was processed with incomplete headers. (#584)
 - A context with sessions enabled no longer creates a session for a request
   which no component handles (404). (#585)
-- Requests with an ambiguous body length are answered with 400 before the body
-  is read, and the connection is closed. This protects against request
-  smuggling behind a proxy. Refused are `Content-Length` together with
-  `Transfer-Encoding`, repeated headers, a `Content-Length` which is not a
-  decimal number, any `Transfer-Encoding` other than `chunked`, and white space
-  around these header names. An invalid `Content-Length` was answered with 411
-  before. (#594)
 - The compiler shows a warning if Indy is older than 10.6.3.15, which is the
   recommended version. Older versions still work, see the README for the
   minimum.
@@ -55,9 +63,6 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
 ### Fixed
 
-- An HTTP/1.1 request without `Host` header was answered with 400, but the Web
-  Component was still called, and its content was sent after the headers of the
-  400 response. The request is no longer handled. (#595)
 - File upload demo: a line containing only `.` in an uploaded file cut the file
   off and dropped all files after it, and a line starting with `..` lost a
   dot. A request body without a closing boundary caused an endless loop, and
@@ -65,7 +70,7 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
 ### Internal
 
-- Version constant set to `3.6.0-SNAPSHOT`.
+- Version constant set to `3.6.0`.
 - Lazarus projects for the demos 07, 16 and 17. Demos 16 and 17 did not compile
   with Free Pascal, and now use `fpjson` there. Demos 09, 13, 16 and 17 now
   also compile on Linux, and all Lazarus demos load `cthreads` there; without
@@ -647,7 +652,8 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 - Requires slf4p 1.0.8.
 - `TdjLoggerFactory.GetLogger` calls use a class reference. (#396)
 
-[Unreleased]: https://github.com/michaelJustin/daraja-framework/compare/v3.5.0...HEAD
+[Unreleased]: https://github.com/michaelJustin/daraja-framework/compare/v3.6.0...HEAD
+[3.6.0]: https://github.com/michaelJustin/daraja-framework/compare/v3.5.0...v3.6.0
 [3.5.0]: https://github.com/michaelJustin/daraja-framework/compare/v3.4.0...v3.5.0
 [3.4.0]: https://github.com/michaelJustin/daraja-framework/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/michaelJustin/daraja-framework/compare/v3.2.0...v3.3.0

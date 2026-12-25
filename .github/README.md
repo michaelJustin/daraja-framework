@@ -36,12 +36,13 @@ __Daraja__ is a compact and flexible HTTP server application framework for Objec
  - **HTTP sessions** &mdash; server-side session state with configurable timeout
  - **Static content** &mdash; serve files from a directory with path-traversal protection (`TdjDefaultWebComponent`, see the note below)
  - **RESTful routing** &mdash; path templates (`orders/{id}`), routing by HTTP method, and `Accept` / `Content-Type` negotiation (`TdjRestfulComponent`, see the note below)
- - **Optional helpers** &mdash; NCSA access logging and request-statistics filters
+ - **Opt-in limits** &mdash; maximum number of connections and sessions, read timeout, and maximum request body size
+ - **Optional helpers** &mdash; NCSA access logging, request-statistics and CORS filters, and `multipart/form-data` file uploads
  - **Dual compiler support** &mdash; one codebase for Delphi 2009+ and Lazarus 4.x / FPC 3.2.x
  - **AGPL or commercial** &mdash; 100% open source, with a commercial license available
 
-The static-content web component, the RESTful web component and the helper
-filters live in
+The static-content web component, the RESTful web component and the optional
+helpers live in
 [`source/optional/`](../source/optional/), which is unsupported example code:
 review it before using it to serve untrusted content.
 
@@ -216,7 +217,7 @@ example: [demo/20_restful](../demo/20_restful/).
 
 ### Getting started with Daraja
 
-[DarajaFrameworkGettingStarted.pdf](../docs/DarajaFrameworkGettingStarted.pdf) (version 3.5.0, in this repository)
+[DarajaFrameworkGettingStarted.pdf](../docs/DarajaFrameworkGettingStarted.pdf) (version 3.6.0, in this repository)
 
 ### Changelog
 
