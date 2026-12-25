@@ -340,6 +340,7 @@ begin
       + #13#10#13#10'abc', VALUES[I]);
     CheckStatus('400', VALUES[I]);
     CheckNotHandled(VALUES[I]);
+    CheckTrue(Pos('<h1>400 Bad Request</h1>', FResponse) > 0, FResponse);
   end;
 end;
 

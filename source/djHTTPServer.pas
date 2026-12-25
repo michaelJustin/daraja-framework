@@ -458,7 +458,11 @@ begin
 
     VResponseNo := HTTP_BAD_REQUEST;
     VResponseText := '';
-    VContentText := '';
+    // Without a content, Indy sends the Content-Length of a default page, but
+    // not the page.
+    VContentText := '<!DOCTYPE html>' + #10
+      + '<html><head><title>400 Bad Request</title></head>'
+      + '<body><h1>400 Bad Request</h1></body></html>';
   end;
 end;
 
