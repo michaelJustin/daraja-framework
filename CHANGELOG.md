@@ -8,6 +8,13 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
 ## [Unreleased]
 
+### Fixed
+
+- File upload demo: a line containing only `.` in an uploaded file cut the file
+  off and dropped all files after it, and a line starting with `..` lost a
+  dot. A request body without a closing boundary caused an endless loop, and
+  now raises an exception. (#578)
+
 ### Internal
 
 - Version constant set to `3.6.0-SNAPSHOT`.

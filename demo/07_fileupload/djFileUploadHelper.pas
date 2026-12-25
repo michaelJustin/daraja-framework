@@ -145,15 +145,18 @@ begin
       // very least, we need to detect the type of line break used (CRLF vs bare-LF) so
       // we can duplicate it correctly in the output.  Most systems use CRLF, per the RFCs,
       // but have seen systems use bare-LF instead...
-      LLine := ReadLnRFC(VMsgEnd, EOL, '.', LEncoding{$IFDEF STRING_IS_ANSI}, LEncoding{$ENDIF}); {do not localize}
+      // A missing end boundary (truncated request) would cause an endless loop
+      if SourceStream.Position >= SourceStream.Size then begin
+        raise EIdEndOfStream.Create('Unexpected end of multipart/form-data body'); {do not localize}
+      end;
+      // Do not use ReadLnRFC() here: its handling of lines starting with a dot is
+      // for mail messages only, and would truncate or modify the uploaded data
+      LLine := ReadLn(EOL, LEncoding{$IFDEF STRING_IS_ANSI}, LEncoding{$ENDIF}); {do not localize}
       LBinaryLineBreak := EOL; // TODO: detect the actual line break used
     end else begin
       LLine := FFirstLine;
       FFirstLine := '';    {Do not Localize}
       FProcessFirstLine := False;
-    end;
-    if VMsgEnd then begin
-      Break;
     end;
     // New boundary - end self and create new coder
     if MIMEBoundary <> '' then begin
