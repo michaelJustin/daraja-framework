@@ -65,6 +65,7 @@ uses
   djContextConfigTests,
   ConfigAPITests,
   HttpsTests,
+  MalformedRequestTests,
   TestHelper,
   TestSessions,
   testregistry,
