@@ -8,8 +8,19 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
 ## [Unreleased]
 
+### Added
+
+- CORS filter (optional): `TdjCorsFilter` in `source/optional/djCorsFilter.pas`
+  lets browser applications from other origins use a server. It is configured
+  with init parameters, allows no origin by default, and answers preflight
+  requests. (#582)
+
 ### Changed
 
+- After an exception, the error response keeps the CORS headers
+  (`Access-Control-*` and `Vary`) which a filter or component has set. All
+  other headers are removed as before. Without them, a browser reported a CORS
+  error to scripts of other origins, in place of the 500 response. (#582)
 - The file upload helper unit `djFileUploadHelper` has moved from the file
   upload demo to `source/optional`, with a reworked `multipart/form-data`
   parser (RFC 7578). The handler method now receives a `TdjUploadPart` (field

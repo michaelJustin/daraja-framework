@@ -50,6 +50,7 @@ uses
   djAbstractConnectorTests,
   djContextConfigTests,
   djContextHandlerTests,
+  djCorsFilterTests,
   djDefaultWebComponentTests,
   djFileUploadHelperTests,
   djGenericHolderTests,
@@ -119,6 +120,7 @@ begin
   Tests.AddTest(TTestSuite.Create(TdjDefaultWebComponentTests));
   Tests.AddTest(TTestSuite.Create(TdjNCSALogFilterTests));
   Tests.AddTest(TTestSuite.Create(TdjFileUploadHelperTests));
+  Tests.AddTest(TTestSuite.Create(TdjCorsFilterConfigTests));
   Tests.AddTest(TTestSuite.Create(TrsRestfulUnitTests));
 
   // Integration suites: these start a real HTTP server on the loopback
@@ -129,6 +131,7 @@ begin
   Tests.AddTest(TTestSuite.Create(TSessionTests));
   Tests.AddTest(TTestSuite.Create(TAPIConfigTests));
   Tests.AddTest(TTestSuite.Create(TdjFileUploadServerTests));
+  Tests.AddTest(TTestSuite.Create(TdjCorsFilterServerTests));
   Tests.AddTest(TTestSuite.Create(TrsRestfulServerTests));
   {$IFDEF DARAJA_TEST_HTTPS}
   Tests.AddTest(TTestSuite.Create(THttpsTests));
@@ -164,6 +167,7 @@ begin
   RegisterTests('', [TdjDefaultWebComponentTests.Suite]);
   RegisterTests('', [TdjNCSALogFilterTests.Suite]);
   RegisterTests('', [TdjFileUploadHelperTests.Suite]);
+  RegisterTests('', [TdjCorsFilterConfigTests.Suite]);
   RegisterTests('', [TrsRestfulUnitTests.Suite]);
 
   // Integration suites: these start a real HTTP server on the loopback
@@ -174,6 +178,7 @@ begin
   RegisterTests('', [TSessionTests.Suite]);
   RegisterTests('', [TAPIConfigTests.Suite]);
   RegisterTests('', [TdjFileUploadServerTests.Suite]);
+  RegisterTests('', [TdjCorsFilterServerTests.Suite]);
   RegisterTests('', [TrsRestfulServerTests.Suite]);
   {$IFDEF DARAJA_TEST_HTTPS}
   RegisterTests('', [THttpsTests.Suite]);

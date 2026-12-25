@@ -1,5 +1,7 @@
 ## Note: this is unsupported example code.
 
+- `djCorsFilter`: Cross-Origin Resource Sharing (CORS), for browser
+  applications from other origins
 - `djDefaultHandler`, `djDefaultWebComponent`: static content
 - `djFileUploadHelper`: file uploads and other `multipart/form-data` requests
   (see `demo/07_fileupload`)

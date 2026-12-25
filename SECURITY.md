@@ -181,5 +181,11 @@ before relying on them:
   ESC) are written as `\xHH`. A client can't forge log lines or start a
   terminal escape sequence. Characters outside ASCII are written as they
   are. It writes to the console only (`IsConsole`).
+- `TdjCorsFilter` allows no origin by default, and compares complete
+  origins. Allow only origins you trust, in particular together with
+  `cors.support.credentials`. CORS is no access control: it only tells
+  browsers which scripts may read a response. Add the filter after an
+  authentication filter, so that it runs first (the filter which was added
+  last runs first): browsers send preflight requests without credentials.
 - `TdjStatisticsFilter` needs a context with sessions enabled. Without
   sessions it raises a configuration error.

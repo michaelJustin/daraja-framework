@@ -43,7 +43,9 @@ uses
  * response header field (ContentType, ContentLength, Location, ...) and
  * CustomHeaders. Keeps the server name, the connection's keep-alive setting,
  * and the cookies, because Indy stores a newly created session's cookie
- * there.
+ * there. Also keeps the CORS headers (Access-Control-* and Vary) in
+ * CustomHeaders: without them, a browser reports a CORS error to a script of
+ * another origin, in place of the error response.
  *
  * @param Response the response to reset. Its headers must not have been
  *        sent yet.
@@ -75,7 +77,7 @@ procedure SetErrorResponse(Response: TdjResponse; E: Exception;
 implementation /// \cond
 
 uses
-  djGlobal, djHTTPConstants
+  djGlobal, djHTTPConstants, Classes
   {$IFDEF DARAJA_PROJECT_STAGE_DEVELOPMENT}
   , IdHTTP
   {$IFDEF DARAJA_MADEXCEPT}
@@ -97,10 +99,20 @@ begin
   Response.ContentStream := nil;
 end;
 
+function IsCorsHeader(const Name: string): Boolean;
+const
+  PREFIX = 'Access-Control-';
+begin
+  Result := SameText(Copy(Name, 1, Length(PREFIX)), PREFIX)
+    or SameText(Name, 'Vary');
+end;
+
 procedure ResetResponse(Response: TdjResponse);
 var
   ServerName: string;
   CloseConnection: Boolean;
+  CorsHeaders: TStringList;
+  I: Integer;
 begin
   // Indy's Clear resets every header field and the CustomHeaders, but also
   // the Server and Connection values it set up before the request reached
@@ -108,7 +120,24 @@ begin
   ServerName := Response.Server;
   CloseConnection := Response.CloseConnection;
 
-  Response.Clear;
+  CorsHeaders := TStringList.Create;
+  try
+    for I := 0 to Response.CustomHeaders.Count - 1 do
+    begin
+      if IsCorsHeader(Response.CustomHeaders.Names[I]) then
+        CorsHeaders.Add(Response.CustomHeaders[I]);
+    end;
+
+    Response.Clear;
+
+    // not AddStrings, which expects "name=value" lines from other lists
+    for I := 0 to CorsHeaders.Count - 1 do
+    begin
+      Response.CustomHeaders.Add(CorsHeaders[I]);
+    end;
+  finally
+    CorsHeaders.Free;
+  end;
 
   Response.Server := ServerName;
   // the setter also restores the matching Connection header value
