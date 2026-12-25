@@ -247,7 +247,10 @@ begin
       // many such requests an attacker cares to send -- a disk-space /
       // log-pipeline DoS vector. Keep Error for exceptions that indicate an
       // actual problem on our side.
-      if (E is EIdHTTPErrorParsingCommand) or (E is EIdReadTimeout) then
+      // The same applies to EDarajaSessionLimitException, for which the
+      // session list logs a warning.
+      if (E is EIdHTTPErrorParsingCommand) or (E is EIdReadTimeout)
+        or (E is EDarajaSessionLimitException) then
       begin
         Logger.Debug('%s.OnCommand: %s %s', [ClassName, E.ClassName, E.Message]);
       end else begin

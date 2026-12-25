@@ -15,9 +15,15 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
   with init parameters, allows no origin by default, and answers preflight
   requests. `demo/20_restful` shows it with a web page from another
   origin. (#582, #590)
+- `TdjHTTPServer.MaxSessions` limits the number of HTTP sessions. While the
+  limit is reached, requests which need a new session are answered with 503,
+  existing sessions are not affected, and a warning is logged at most once per
+  minute. The default is 0 (no limit). (#585)
 
 ### Changed
 
+- A context with sessions enabled no longer creates a session for a request
+  which no component handles (404). (#585)
 - Requests with an ambiguous body length are answered with 400 before the body
   is read, and the connection is closed. This protects against request
   smuggling behind a proxy. Refused are `Content-Length` together with

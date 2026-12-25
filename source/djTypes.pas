@@ -85,6 +85,15 @@ type
   EDarajaLifecycleException = class(EDarajaException);
 
   {*
+   * @class EDarajaSessionLimitException
+   *
+   * Raised when a session cannot be created because the server already has
+   * the maximum number of sessions (TdjHTTPServer.MaxSessions). Unless the
+   * application handles it, the request is answered with 503.
+   *}
+  EDarajaSessionLimitException = class(EDarajaException);
+
+  {*
    * @class TdjStrings
    *
    * This class holds a list of strings.

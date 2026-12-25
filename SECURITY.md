@@ -48,6 +48,7 @@ Connector.Port := 8080;
 
 Connector.HTTPServer.MaxConnections := 200;
 Connector.HTTPServer.ListenQueue := 64;
+Connector.HTTPServer.MaxSessions := 1000;
 Connector.HTTPServer.OnConnect := Limits.HandleConnect;                 // sets IOHandler.ReadTimeout
 Connector.HTTPServer.OnHeadersAvailable := Limits.HandleHeadersAvailable; // rejects a large Content-Length
 Connector.HTTPServer.OnHeadersBlocked := Limits.HandleHeadersBlocked;     // turns that into a 413
@@ -60,6 +61,7 @@ Server.AddConnector(Connector);
 | Connection flood | `MaxConnections` | excess connections are refused |
 | Listen backlog | `ListenQueue` | caps pending connections at the socket level |
 | Slowloris (a client that sends slowly or not at all) | `IOHandler.ReadTimeout`, set per connection in `OnConnect` | an idle connection is dropped instead of holding a thread forever |
+| Session growth | `MaxSessions` | at the limit, requests that need a new session get `503` (see [Sessions](#sessions)) |
 | Large request body | check `Content-Length` in `OnHeadersAvailable`, answer in `OnHeadersBlocked` | `413` before the body is read |
 
 `demo/18_hardening_limits` is a complete, runnable version of this, with
@@ -73,21 +75,25 @@ What configuration alone cannot fix (tracked in
   `OnHeadersAvailable` check can't see its size.
 - The total number and size of headers is not capped. Indy only limits a
   single header line (about 16 KB).
-- Session growth (next section).
 
 ## Sessions
 
 A context created with sessions enabled, for example
 `TdjWebAppContext.Create('app', True)`, creates a new session for **every
-request that arrives without a session cookie**. Indy's session list has no
-size limit, so a client that never sends the cookie back can create
-sessions until the server runs out of memory. Each one lives for
-`SessionTimeOut` (10 minutes by default).
+request that arrives without a session cookie** and matches a component. By
+default the number of sessions has no limit, so a client that never sends the
+cookie back can create sessions until the server runs out of memory. Each one
+lives for `SessionTimeOut` (10 minutes by default).
 
 - Enable sessions only on contexts that need them.
-- Shorten `Connector.HTTPServer.SessionTimeOut` where you can. This narrows
-  the window but doesn't close it.
-- Rely on the reverse proxy's rate limiting for the rest.
+- Set `Connector.HTTPServer.MaxSessions` to limit the number of sessions, and
+  so the memory they use. At the limit, a request that needs a new session is
+  answered with `503`, and existing sessions keep working. A client can still
+  use up the limit and lock out new users until sessions expire.
+- Shorten `Connector.HTTPServer.SessionTimeOut` where you can, so that
+  sessions expire sooner.
+- Use the reverse proxy's rate limiting, so that one client can't use up the
+  limit.
 
 ## Bind address
 

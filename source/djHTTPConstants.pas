@@ -34,6 +34,7 @@ const
   HTTP_OK = 200;
   HTTP_BAD_REQUEST = 400;
   HTTP_INTERNAL_SERVER_ERROR = 500;
+  HTTP_SERVICE_UNAVAILABLE = 503;
 
   {*
    * Sentinel ResponseNo meaning "no handler has produced a response yet".

@@ -60,6 +60,16 @@ type
     procedure TestSessionCookieSecureAndStrict;
     procedure TestSessionCookieHttpOnlyCanBeDisabled;
 
+    // maximum number of sessions ---------------------------------------------
+    procedure TestMaxSessionsDefaultIsUnlimited;
+    procedure TestMaxSessionsList;
+    procedure TestMaxSessionsConcurrent;
+    procedure TestMaxSessionsAutoSessionContext;
+    procedure TestMaxSessionsOnDemand;
+    procedure TestMaxSessionsIndyAutoStart;
+    procedure TestMaxSessionsErrorHandler;
+    procedure TestNoSessionForUnknownPath;
+
   end;
 
 implementation
@@ -67,7 +77,7 @@ implementation
 uses
   djWebAppContext, djServerContext, djInterfaces, djWebComponent, djServer,
   djHandlerWrapper, djHTTPConnector, djHTTPServer, djTypes,
-  IdHTTP,
+  IdHTTP, IdCustomHTTPServer,
   Dialogs, SysUtils, Classes;
 
 {*
@@ -505,6 +515,319 @@ begin
 
     CheckFalse(HasAttribute(SetCookie, 'HttpOnly'), 'HttpOnly: ' + SetCookie);
     CheckTrue(HasAttribute(SetCookie, 'SameSite=Lax'), 'SameSite: ' + SetCookie);
+  finally
+    Server.Free;
+  end;
+end;
+
+{ maximum number of sessions }
+
+type
+  // creates sessions in a list which has a limit
+  TSessionCreator = class(TThread)
+  private
+    FList: TdjHTTPSessionList;
+    FCreated: Integer;
+    FRefused: Integer;
+    FOther: string;
+  protected
+    procedure Execute; override;
+  end;
+
+  TSessionLimitErrorHandler = class(TdjHandlerWrapper)
+  public
+    procedure Handle(const Target: string; Context: TdjServerContext;
+      Request: TdjRequest; Response: TdjResponse); override;
+  end;
+
+procedure TSessionCreator.Execute;
+var
+  I: Integer;
+begin
+  for I := 1 to 100 do
+  begin
+    try
+      FList.CreateUniqueSession('127.0.0.1');
+      Inc(FCreated);
+    except
+      on EDarajaSessionLimitException do
+        Inc(FRefused);
+      on E: Exception do
+        FOther := E.ClassName + ': ' + E.Message;
+    end;
+  end;
+end;
+
+procedure TSessionLimitErrorHandler.Handle(const Target: string;
+  Context: TdjServerContext; Request: TdjRequest; Response: TdjResponse);
+begin
+  Response.ContentText := Format('custom %d %s',
+    [Context.LastErrorStatusCode, Context.LastErrorExceptionClass]);
+end;
+
+{*
+ * GET the URL and return the status code, a space and the content. Sends no
+ * cookie unless one is given.
+ *}
+function GetStatusAndContent(const URL: string; const Cookie: string = ''): string;
+var
+  HTTP: TIdHTTP;
+begin
+  HTTP := TIdHTTP.Create(nil);
+  try
+    HTTP.HTTPOptions := HTTP.HTTPOptions
+      + [hoNoProtocolErrorException, hoWantProtocolErrorContent];
+    if Cookie <> '' then
+      HTTP.Request.CustomHeaders.Values['Cookie'] := Cookie;
+    Result := HTTP.Get('http://127.0.0.1:8080' + URL);
+    Result := IntToStr(HTTP.ResponseCode) + ' ' + Result;
+  finally
+    HTTP.Free;
+  end;
+end;
+
+function NewConnector(Server: TdjServer; MaxSessions: Integer): TdjHTTPConnector;
+begin
+  Result := TdjHTTPConnector.Create(Server.Handler);
+  Result.Host := '127.0.0.1';
+  Result.Port := 8080;
+  Result.HTTPServer.MaxSessions := MaxSessions;
+  Server.AddConnector(Result);
+end;
+
+function SessionCount(Connector: TdjHTTPConnector): Integer;
+var
+  List: TIdHTTPDefaultSessionList;
+begin
+  List := Connector.HTTPServer.SessionList as TIdHTTPDefaultSessionList;
+  Result := List.SessionList.LockList.Count;
+  List.SessionList.UnlockList;
+end;
+
+procedure TSessionTests.TestMaxSessionsDefaultIsUnlimited;
+var
+  Server: TdjHTTPServer;
+  List: TdjHTTPSessionList;
+  I: Integer;
+begin
+  Server := TdjHTTPServer.Create;
+  try
+    CheckEquals(0, Server.MaxSessions, 'default');
+    Server.MaxSessions := 5;
+    List := Server.SessionList as TdjHTTPSessionList;
+    CheckEquals(5, List.MaxSessions, 'limit of the list');
+  finally
+    Server.Free;
+  end;
+
+  List := TdjHTTPSessionList.Create(nil);
+  try
+    for I := 1 to 200 do
+      CheckTrue(Assigned(List.CreateUniqueSession('127.0.0.1')));
+  finally
+    List.Free;
+  end;
+end;
+
+procedure TSessionTests.TestMaxSessionsList;
+var
+  List: TdjHTTPSessionList;
+  First: string;
+  I: Integer;
+  Refused: Boolean;
+begin
+  List := TdjHTTPSessionList.Create(nil);
+  try
+    List.MaxSessions := 3;
+    First := List.CreateUniqueSession('127.0.0.1').SessionID;
+    List.CreateUniqueSession('127.0.0.1');
+    List.CreateUniqueSession('127.0.0.1');
+
+    for I := 1 to 2 do
+    begin
+      Refused := False;
+      try
+        List.CreateUniqueSession('127.0.0.1');
+      except
+        on EDarajaSessionLimitException do
+          Refused := True;
+      end;
+      CheckTrue(Refused, 'above the limit');
+    end;
+    CheckTrue(Assigned(List.GetSession(First, '127.0.0.1')), 'first session');
+
+    // room for a new session
+    List.MaxSessions := 4;
+    CheckTrue(Assigned(List.CreateUniqueSession('127.0.0.1')), 'higher limit');
+    List.Clear;
+    CheckTrue(Assigned(List.CreateUniqueSession('127.0.0.1')), 'after Clear');
+  finally
+    List.Free;
+  end;
+end;
+
+procedure TSessionTests.TestMaxSessionsConcurrent;
+const
+  THREADS = 8;
+  LIMIT = 250;
+var
+  List: TdjHTTPSessionList;
+  Creators: array[1..THREADS] of TSessionCreator;
+  I, Created, Refused: Integer;
+begin
+  List := TdjHTTPSessionList.Create(nil);
+  try
+    List.MaxSessions := LIMIT;
+    for I := 1 to THREADS do
+    begin
+      Creators[I] := TSessionCreator.Create(True);
+      Creators[I].FList := List;
+    end;
+    for I := 1 to THREADS do
+      {$IFDEF FPC}Creators[I].Start;{$ELSE}Creators[I].Resume;{$ENDIF}
+
+    Created := 0;
+    Refused := 0;
+    for I := 1 to THREADS do
+    begin
+      Creators[I].WaitFor;
+      Inc(Created, Creators[I].FCreated);
+      Inc(Refused, Creators[I].FRefused);
+    end;
+    for I := 1 to THREADS do
+    begin
+      CheckEquals('', Creators[I].FOther, 'other exception');
+      Creators[I].Free;
+    end;
+
+    CheckEquals(LIMIT, Created, 'created');
+    CheckEquals(THREADS * 100 - LIMIT, Refused, 'refused');
+  finally
+    List.Free;
+  end;
+end;
+
+procedure TSessionTests.TestMaxSessionsAutoSessionContext;
+var
+  Server: TdjServer;
+  Connector: TdjHTTPConnector;
+  Context: TdjWebAppContext;
+  SetCookie: string;
+  Content: string;
+begin
+  Server := TdjServer.Create;
+  try
+    Connector := NewConnector(Server, 2);
+    Context := TdjWebAppContext.Create('session', True);
+    Context.Add(TExamplePage, '/example');
+    Server.Add(Context);
+    Context := TdjWebAppContext.Create('nosession');
+    Context.Add(TExamplePage, '/example');
+    Server.Add(Context);
+    Server.Start;
+
+    SetCookie := GetSetCookie('/session/example');
+    CheckEquals('200 example', GetStatusAndContent('/session/example'));
+
+    Content := GetStatusAndContent('/session/example');
+    CheckEquals('503 ', Copy(Content, 1, 4), Content);
+    CheckTrue(Pos('503 Service Unavailable', Content) > 0, Content);
+    CheckEquals(2, SessionCount(Connector), 'sessions');
+
+    // not affected
+    CheckEquals('200 example', GetStatusAndContent('/session/example',
+      Copy(SetCookie, 1, Pos(';', SetCookie) - 1)), 'existing session');
+    CheckEquals('200 example', GetStatusAndContent('/nosession/example'),
+      'context without sessions');
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TSessionTests.TestMaxSessionsOnDemand;
+var
+  Server: TdjServer;
+  Context: TdjWebAppContext;
+begin
+  // GetSession in a web component
+  Server := TdjServer.Create;
+  try
+    NewConnector(Server, 1);
+    Context := TdjWebAppContext.Create('get');
+    Context.Add(TSessionComponent, '/hello');
+    Server.Add(Context);
+    Server.Start;
+
+    CheckEquals('200 ', Copy(GetStatusAndContent('/get/hello'), 1, 4));
+    CheckEquals('503 ', Copy(GetStatusAndContent('/get/hello'), 1, 4));
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TSessionTests.TestMaxSessionsIndyAutoStart;
+var
+  Server: TdjServer;
+  Connector: TdjHTTPConnector;
+  Content: string;
+begin
+  // Indy starts the session, before Daraja sees the request
+  Server := TdjServer.Create;
+  try
+    Server.AddHandler(TSessionDetector.Create);
+    Connector := NewConnector(Server, 1);
+    Connector.HTTPServer.AutoStartSession := True;
+    Server.Start;
+
+    CheckEquals('200 success', GetStatusAndContent('/test'));
+    Content := GetStatusAndContent('/test');
+    CheckEquals('503 ', Copy(Content, 1, 4), Content);
+    CheckTrue(Pos('503 Service Unavailable', Content) > 0, Content);
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TSessionTests.TestMaxSessionsErrorHandler;
+var
+  Server: TdjServer;
+  Context: TdjWebAppContext;
+begin
+  Server := TdjServer.Create;
+  try
+    NewConnector(Server, 1);
+    Context := TdjWebAppContext.Create('session', True);
+    Context.Add(TExamplePage, '/example');
+    Context.ErrorHandler := TSessionLimitErrorHandler.Create;
+    Server.Add(Context);
+    Server.Start;
+
+    CheckEquals('200 example', GetStatusAndContent('/session/example'));
+    CheckEquals('503 custom 503 EDarajaSessionLimitException',
+      GetStatusAndContent('/session/example'));
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure TSessionTests.TestNoSessionForUnknownPath;
+var
+  Server: TdjServer;
+  Connector: TdjHTTPConnector;
+  Context: TdjWebAppContext;
+begin
+  Server := TdjServer.Create;
+  try
+    Connector := NewConnector(Server, 0);
+    Context := TdjWebAppContext.Create('session', True);
+    Context.Add(TExamplePage, '/example');
+    Server.Add(Context);
+    Server.Start;
+
+    CheckEquals('404 ', Copy(GetStatusAndContent('/session/unknown'), 1, 4));
+    CheckEquals(0, SessionCount(Connector), 'unknown path');
+    CheckEquals('200 example', GetStatusAndContent('/session/example'));
+    CheckEquals(1, SessionCount(Connector), 'known path');
   finally
     Server.Free;
   end;

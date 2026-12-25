@@ -38,7 +38,7 @@ uses
   {$ENDIF DARAJA_LOGGING}
   {$IFDEF FPC}{$NOTES OFF}{$ENDIF}{$HINTS OFF}{$WARNINGS OFF}
   IdCustomHTTPServer, IdCustomTCPServer, IdIOHandler, IdContext,
-  IdHeaderList,
+  IdHeaderList, IdGlobal,
   {$IFDEF FPC}{$ELSE}{$HINTS ON}{$WARNINGS ON}{$ENDIF}
   SysUtils, Classes;
 
@@ -61,8 +61,17 @@ type
    * Randomize, which seeds the generator from the clock on every call, so
    * the IDs can be guessed by anyone who knows roughly when a session was
    * created.
+   *
+   * The number of sessions can be limited with MaxSessions.
    *}
   TdjHTTPSessionList = class(TIdHTTPDefaultSessionList)
+  strict private
+    FMaxSessions: Integer;
+    {$IFDEF DARAJA_LOGGING}
+    // time of the last warning, protected by the lock of the list
+    FWarned: Boolean;
+    FWarnedAt: TIdTicks;
+    {$ENDIF DARAJA_LOGGING}
   public
     {*
      * Returns a new session ID: 32 random bytes (256 bits) from the
@@ -73,7 +82,22 @@ type
      *}
     class function NewSessionID: string;
 
+    {*
+     * Creates a session with a new ID.
+     *
+     * @param RemoteIP the IP address of the client
+     * @return the session
+     * @throws EDarajaSessionLimitException if the list already has MaxSessions
+     *         sessions
+     *}
     function CreateUniqueSession(const RemoteIP: string): TIdHTTPSession; override;
+
+    {*
+     * Maximum number of sessions. The default is 0, which means no limit.
+     * CreateUniqueSession checks it; CreateSession, which gets the session ID
+     * from the caller, does not.
+     *}
+    property MaxSessions: Integer read FMaxSessions write FMaxSessions;
   end;
 
   { TdjHTTPServer }
@@ -97,7 +121,17 @@ type
     // Sessions
     procedure MySessionStart(Sender: TIdHTTPSession);
     procedure MySessionEnd(Sender: TIdHTTPSession);
+    function GetMaxSessions: Integer;
+    procedure SetMaxSessions(const Value: Integer);
   protected
+    {*
+     * Answers a request with 503 if Indy could not start a session for it
+     * (AutoStartSession), because the server has MaxSessions sessions.
+     *}
+    procedure DoCommandError(AContext: TIdContext;
+      ARequestInfo: TIdHTTPRequestInfo; AResponseInfo: TIdHTTPResponseInfo;
+      AException: Exception); override;
+
     {*
      * If the server has a connection limit (MaxConnections) set,
      * and a new request exceeds this limit, log as a warning message.
@@ -132,6 +166,9 @@ type
      * attributes as configured by SessionCookieHttpOnly,
      * SessionCookieSameSite and SessionCookieSecure. Daraja's GetSession
      * methods call this method.
+     *
+     * @throws EDarajaSessionLimitException if the server already has
+     *         MaxSessions sessions
      *}
     function CreateSession(AContext: TIdContext;
       HTTPResponse: TIdHTTPResponseInfo;
@@ -154,6 +191,21 @@ type
      * Handler for HTTP requests.
      *}
     property OnCommandGet;
+
+    {*
+     * Maximum number of sessions. The default is 0, which means no limit.
+     *
+     * While the server has this number of sessions, a request which needs a
+     * new session is answered with 503, and a warning is logged at most once
+     * per minute. Existing sessions are not affected. New sessions can be
+     * created again when others have expired (SessionTimeOut).
+     *
+     * Sessions which an OnCreateSession event handler creates are not limited.
+     *
+     * @throws EDarajaConfigException if SessionList has been replaced with a
+     *         list which is not a TdjHTTPSessionList
+     *}
+    property MaxSessions: Integer read GetMaxSessions write SetMaxSessions;
 
     {*
      * If True (the default), the session cookie has the HttpOnly attribute,
@@ -187,18 +239,21 @@ type
 implementation /// \cond
 
 uses
-  djServerContext, djHTTPConstants,
+  djServerContext, djHTTPConstants, djErrorResponse, djTypes,
   {$IFDEF MSWINDOWS}
   Windows,
   {$ENDIF MSWINDOWS}
   {$IFDEF FPC}{$NOTES OFF}{$ENDIF}{$HINTS OFF}{$WARNINGS OFF}
-  IdException, IdExceptionCore, IdCookie, IdSSL, IdGlobal;
+  IdException, IdExceptionCore, IdCookie, IdSSL;
   {$IFDEF FPC}{$ELSE}{$HINTS ON}{$WARNINGS ON}{$ENDIF}
 
 {$WARNINGS ON}
 
 const
   SESSION_ID_BYTES = 32;
+  {$IFDEF DARAJA_LOGGING}
+  SESSION_WARNING_INTERVAL = 60 * 1000;
+  {$ENDIF DARAJA_LOGGING}
 
 // Not directly after $WARNINGS ON, which FPC only applies after the next
 // declaration.
@@ -261,14 +316,66 @@ function TdjHTTPSessionList.CreateUniqueSession(
   const RemoteIP: string): TIdHTTPSession;
 var
   SessionID: string;
+  Limit: Integer;
+  Count: Integer;
+  {$IFDEF DARAJA_LOGGING}
+  Warn: Boolean;
+  {$ENDIF DARAJA_LOGGING}
 begin
-  // a collision of 256-bit random IDs is not going to happen, but checking
-  // costs little and keeps Indy's contract
-  repeat
-    SessionID := NewSessionID;
-  until GetSession(SessionID, RemoteIP) = nil;
+  Result := nil;
+  {$IFDEF DARAJA_LOGGING}
+  Warn := False;
+  {$ENDIF DARAJA_LOGGING}
 
-  Result := CreateSession(RemoteIP, SessionID);
+  Limit := MaxSessions;
+  if Limit <= 0 then
+  begin
+    Limit := MaxInt;
+  end;
+
+  // one lock for the check and the creation, or concurrent requests could
+  // exceed the limit
+  Count := SessionList.LockList.Count;
+  try
+    if Count < Limit then
+    begin
+      // a collision of 256-bit random IDs is not going to happen, but checking
+      // costs little and keeps Indy's contract
+      repeat
+        SessionID := NewSessionID;
+      until GetSession(SessionID, RemoteIP) = nil;
+
+      Result := CreateSession(RemoteIP, SessionID);
+    end;
+
+    {$IFDEF DARAJA_LOGGING}
+    if (Result = nil) and (not FWarned
+      or (GetElapsedTicks(FWarnedAt) >= SESSION_WARNING_INTERVAL)) then
+    begin
+      Warn := True;
+      FWarned := True;
+      FWarnedAt := Ticks64;
+    end;
+    {$ENDIF DARAJA_LOGGING}
+  finally
+    SessionList.UnlockList;
+  end;
+
+  if Result = nil then
+  begin
+    // A client can cause this with every request, so it is not logged each
+    // time.
+    {$IFDEF DARAJA_LOGGING}
+    if Warn then
+    begin
+      TdjLoggerFactory.GetLogger(TdjHTTPSessionList).Warn(
+        'MaxSessions (%d) reached, new sessions are refused', [Limit]);
+    end;
+    {$ENDIF DARAJA_LOGGING}
+
+    raise EDarajaSessionLimitException.CreateFmt(
+      'The maximum number of sessions (%d) has been reached', [Limit]);
+  end;
 end;
 
 { TdjHTTPServer }
@@ -388,6 +495,37 @@ begin
       Cookie.SameSite := SessionCookieSameSite;
     end;
   end;
+end;
+
+procedure TdjHTTPServer.DoCommandError(AContext: TIdContext;
+  ARequestInfo: TIdHTTPRequestInfo; AResponseInfo: TIdHTTPResponseInfo;
+  AException: Exception);
+begin
+  if AException is EDarajaSessionLimitException then
+  begin
+    SetErrorResponse(AResponseInfo, AException);
+  end;
+
+  inherited;
+end;
+
+function TdjHTTPServer.GetMaxSessions: Integer;
+begin
+  if SessionList is TdjHTTPSessionList then
+    Result := TdjHTTPSessionList(SessionList).MaxSessions
+  else
+    Result := 0;
+end;
+
+procedure TdjHTTPServer.SetMaxSessions(const Value: Integer);
+begin
+  if not (SessionList is TdjHTTPSessionList) then
+  begin
+    raise EDarajaConfigException.Create(
+      'MaxSessions requires a TdjHTTPSessionList');
+  end;
+
+  TdjHTTPSessionList(SessionList).MaxSessions := Value;
 end;
 
 procedure TdjHTTPServer.DoMaxConnectionsExceeded(AIOHandler: TIdIOHandler);

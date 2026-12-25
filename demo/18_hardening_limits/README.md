@@ -22,20 +22,17 @@ property (the getting-started guide already shows this pattern for
 | Listen backlog | `HTTPServer.ListenQueue` | caps pending (not-yet-accepted) connections at the OS socket level |
 | Slowloris (a client that dribbles headers or a body, or sends nothing) | `HTTPServer.OnConnect` sets `AContext.Connection.IOHandler.ReadTimeout` per connection | Indy aborts the read and raises `EIdReadTimeout` once a connection goes idle past the timeout, freeing the worker thread instead of pinning it indefinitely |
 | Unbounded request body | `HTTPServer.OnHeadersAvailable` checks `Content-Length` and sets `VContinueProcessing := False` if it's over the limit; `HTTPServer.OnHeadersBlocked` turns the rejection into a `413` | rejects an oversized declared body *before* Indy reads a single byte of it, instead of paying the memory/thread cost first (the "no early 413" problem in the P1 writeup) |
-| Session growth window | `HTTPServer.SessionTimeOut` shortened | narrows the window a session (and its memory) stays alive; see caveat below |
+| Session growth | `HTTPServer.MaxSessions` | caps the number of sessions; at the limit, a request that needs a new session gets a `503`, existing sessions keep working |
+| Session lifetime | `HTTPServer.SessionTimeOut` shortened | unused sessions expire sooner, which makes room for new ones |
 
 ## What this demo does *not* fix
 
-Two P1 items genuinely need a library-level change, not just configuration,
-and are called out here rather than silently left out:
+These items are called out here rather than silently left out:
 
-- **Session growth is not capped.** With auto-sessions enabled, every
-  request without a session cookie still creates a session
-  (`TIdHTTPDefaultSessionList` has no size cap), so a client with no cookie
-  jar can still create unbounded sessions for the shortened TTL. Shortening
-  `SessionTimeOut` (done here) reduces the *window*, it does not close the
-  hole — that needs a cap on the session list itself, or skipping session
-  creation for requests that are going to 404 anyway. Tracked in #531.
+- **One client can use up all sessions.** `MaxSessions` protects the memory,
+  but a client that sends no cookies can still reach the limit, and new users
+  get a `503` until sessions expire. Rate limiting per client, for example in
+  a reverse proxy, prevents that.
 - **A chunked-encoded body has no `Content-Length` header**, so
   `OnHeadersAvailable`'s check in this demo cannot catch it — a chunked
   request can still grow unbounded in memory. Catching that case needs a

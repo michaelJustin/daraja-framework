@@ -53,8 +53,17 @@ uses
 procedure ResetResponse(Response: TdjResponse);
 
 {*
+ * Returns the status code of the response for an unhandled exception.
+ *
+ * @param E the exception
+ * @return 503 for EDarajaSessionLimitException, 500 for all others
+ *}
+function GetErrorStatusCode(E: Exception): Integer;
+
+{*
  * Replaces whatever a failed Web Component, Web Filter or handler left on
- * the response with the framework's 500 error page.
+ * the response with the framework's error page. The status code is the result
+ * of GetErrorStatusCode.
  *
  * The page is generic and discloses nothing about the exception, unless
  * DARAJA_PROJECT_STAGE_DEVELOPMENT is defined: then it shows the exception
@@ -146,7 +155,15 @@ begin
   ReleaseContent(Response);
 end;
 
-function ErrorPageBody(E: Exception; const ComponentName: string): string;
+function GetErrorStatusCode(E: Exception): Integer;
+begin
+  if E is EDarajaSessionLimitException then
+    Result := HTTP_SERVICE_UNAVAILABLE
+  else
+    Result := HTTP_INTERNAL_SERVER_ERROR;
+end;
+
+function ErrorPageBody(E: Exception; const ComponentName, Heading: string): string;
 begin
   {$IFDEF DARAJA_PROJECT_STAGE_DEVELOPMENT}
   // Development mode: disclose the exception class and message, the
@@ -154,7 +171,7 @@ begin
   // routinely carry file paths, SQL fragments, connection strings or
   // internal hostnames, so this detail must never be the default for a
   // deployed server.
-  Result := '    <h1>500 Internal Server Error</h1>' + #10
+  Result := '    <h1>' + Heading + '</h1>' + #10
     + '    <h2>' + HTMLEncode(E.ClassName) + ': ' + HTMLEncode(E.Message)
     + '</h2>' + #10;
 
@@ -190,12 +207,15 @@ begin
   {$ELSE}
   // Default (non-development) response: generic, discloses nothing about
   // the component, the exception, or its message.
-  Result := '    <h1>500 Internal Server Error</h1>' + #10;
+  Result := '    <h1>' + Heading + '</h1>' + #10;
   {$ENDIF DARAJA_PROJECT_STAGE_DEVELOPMENT}
 end;
 
 procedure SetErrorResponse(Response: TdjResponse; E: Exception;
   const ComponentName: string);
+var
+  Title: string;
+  Heading: string;
 begin
   if Response.HeaderHasBeenWritten then
   begin
@@ -209,16 +229,27 @@ begin
 
   ResetResponse(Response);
 
-  Response.ResponseNo := HTTP_INTERNAL_SERVER_ERROR;
+  Response.ResponseNo := GetErrorStatusCode(E);
+  if Response.ResponseNo = HTTP_SERVICE_UNAVAILABLE then
+  begin
+    Title := '503 Service Unavailable';
+    Heading := Title;
+  end
+  else
+  begin
+    Title := '500 Internal Error';
+    Heading := '500 Internal Server Error';
+  end;
+
   Response.ContentType := 'text/html';
   Response.CharSet := 'utf-8';
   Response.ContentText := '<!DOCTYPE html>' + #10
     + '<html>' + #10
     + '  <head>' + #10
-    + '    <title>500 Internal Error</title>' + #10
+    + '    <title>' + Title + '</title>' + #10
     + '  </head>' + #10
     + '  <body>' + #10
-    + ErrorPageBody(E, ComponentName)
+    + ErrorPageBody(E, ComponentName, Heading)
     + '    <hr />' + #10
     + '    <p><small>' + DWF_SERVER_FULL_NAME + '</small></p>' + #10
     + '  </body>' + #10
