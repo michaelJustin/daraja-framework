@@ -51,9 +51,8 @@ const
   MAX_REQUEST_BODY_BYTES = 1 * 1024 * 1024; // reject a declared body over 1 MB
                                              // before Indy reads a single byte
                                              // of it
-  SHORT_SESSION_TIMEOUT_MS = 2 * 60 * 1000; // see README: "Session growth" --
-                                             // this narrows the DoS window,
-                                             // it does not close it
+  MAX_SESSIONS = 1000;                      // more sessions are refused (503)
+  SHORT_SESSION_TIMEOUT_MS = 2 * 60 * 1000; // unused sessions expire sooner
 
 type
   TEchoResource = class(TdjWebComponent)
@@ -160,6 +159,7 @@ begin
     // thread pool). None of it requires touching the Daraja source.
     Connector.HTTPServer.MaxConnections := MAX_CONNECTIONS;
     Connector.HTTPServer.ListenQueue := LISTEN_QUEUE;
+    Connector.HTTPServer.MaxSessions := MAX_SESSIONS;
     Connector.HTTPServer.SessionTimeOut := SHORT_SESSION_TIMEOUT_MS;
     Connector.HTTPServer.OnConnect := Limits.HandleConnect;
     Connector.HTTPServer.OnHeadersAvailable := Limits.HandleHeadersAvailable;

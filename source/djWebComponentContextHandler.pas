@@ -141,7 +141,7 @@ type
 implementation /// \cond
 
 uses
-  djErrorResponse, djHTTPConstants,
+  djErrorResponse,
   Classes, SysUtils;
 
 { TdjWebComponentContextHandler }
@@ -251,12 +251,20 @@ begin
   {$ENDIF DARAJA_LOGGING}
 
   try
+    // No session for a request which no component handles, for example of a
+    // client which probes for known paths.
+    if FAutoStartSession and not Assigned(Request.Session)
+      and Assigned(FWebComponentHandler.FindComponent(Target)) then
+    begin
+      GetSession(Context, Request, Response, True);
+    end;
+
     (FWebComponentHandler as IHandler).Handle(Target, Context, Request, Response);
   except
     on E: Exception do
     begin
       // TdjWebComponentHandler.Handle has normally replaced the response
-      // with the framework's 500 page already -- or, if the headers were
+      // with the framework's error page already -- or, if the headers were
       // already sent, abandoned it (see SetErrorResponse). Once the headers
       // are out, neither the status nor the body can change any more, so
       // the ErrorHandler is not invoked either.
@@ -264,11 +272,12 @@ begin
       begin
         if Assigned(ErrorHandler) then
         begin
-          // the ErrorHandler starts from a clean response with status 500
+          // the ErrorHandler starts from a clean response with the status of
+          // the exception (500, or 503 if there are too many sessions)
           ResetResponse(Response);
-          Response.ResponseNo := HTTP_INTERNAL_SERVER_ERROR;
+          Response.ResponseNo := GetErrorStatusCode(E);
 
-          Context.LastErrorStatusCode := HTTP_INTERNAL_SERVER_ERROR;
+          Context.LastErrorStatusCode := GetErrorStatusCode(E);
           Context.LastErrorExceptionClass := E.ClassName;
           Context.LastErrorExceptionMessage := E.Message;
           try
@@ -286,7 +295,7 @@ begin
             end;
           end;
         end
-        else if Response.ResponseNo <> HTTP_INTERNAL_SERVER_ERROR then
+        else if Response.ResponseNo <> GetErrorStatusCode(E) then
         begin
           // raised before Handle reached the component dispatch
           SetErrorResponse(Response, E);
@@ -294,8 +303,11 @@ begin
       end;
 
       {$IFDEF DARAJA_LOGGING}
-      Logger.Warn('Unhandled exception for target %s: %s (%s)',
-        [Target, E.ClassName, E.Message]);
+      if E is EDarajaSessionLimitException then
+        Logger.Debug('No session for target %s: %s', [Target, E.Message])
+      else
+        Logger.Warn('Unhandled exception for target %s: %s (%s)',
+          [Target, E.ClassName, E.Message]);
       {$ENDIF DARAJA_LOGGING}
     end;
   end;
@@ -307,11 +319,6 @@ begin
   if not ContextMatches(ToConnectorName(Context), Target) then
   begin
     Exit;
-  end;
-
-  if FAutoStartSession then
-  begin
-    GetSession(Context, Request, Response, True);
   end;
 
   DoHandle(Target, Context, Request, Response);

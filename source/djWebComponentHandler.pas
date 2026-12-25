@@ -104,7 +104,7 @@ type
   protected
     // IStrictStartable interface
     procedure SetStrictStart(const Value: Boolean);
-  protected
+  public
     {*
      * Finds a web component holder by its target identifier.
      *
@@ -113,6 +113,7 @@ type
      *}
     function FindComponent(const ATarget: string): TdjWebComponentHolder;
 
+  protected
     {*
      * Adds a new web component mapping to the handler.
      *
@@ -685,9 +686,15 @@ begin
       // Always log the full detail server-side -- component, exception
       // class and message. By default the client never sees it: the error
       // response is built further up, in Handle (see SetErrorResponse).
+      // A client can reach the session limit at will, so this is not logged
+      // as an error for every request. The session list logs a warning.
       {$IFDEF DARAJA_LOGGING}
-      Logger.Error(rsExecutionOfMethodSServiceCausedAnExceptionOfTyp,
-        [Comp.ClassName, E.ClassName, E.Message], E);
+      if E is EDarajaSessionLimitException then
+        Logger.Debug(rsExecutionOfMethodSServiceCausedAnExceptionOfTyp,
+          [Comp.ClassName, E.ClassName, E.Message])
+      else
+        Logger.Error(rsExecutionOfMethodSServiceCausedAnExceptionOfTyp,
+          [Comp.ClassName, E.ClassName, E.Message], E);
       {$ENDIF DARAJA_LOGGING}
 
       raise;
@@ -764,7 +771,7 @@ begin
         // A failure while starting the component, in a filter, or in the
         // component's Service method: whatever the failing code already
         // put on the response (content type and length, headers, a partial
-        // body) is discarded and replaced with the 500 page. The exception
+        // body) is discarded and replaced with the error page. The exception
         // still propagates to the caller (TdjWebComponentContextHandler.
         // DoHandle), which invokes the context's ErrorHandler if one is
         // configured.
