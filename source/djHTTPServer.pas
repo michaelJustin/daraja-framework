@@ -195,8 +195,21 @@ uses
   IdException, IdExceptionCore, IdCookie, IdSSL, IdGlobal;
   {$IFDEF FPC}{$ELSE}{$HINTS ON}{$WARNINGS ON}{$ENDIF}
 
+{$WARNINGS ON}
+
 const
   SESSION_ID_BYTES = 32;
+
+// Not directly after $WARNINGS ON, which FPC only applies after the next
+// declaration.
+{$IF (gsIdVersionMajor < 10)
+  or ((gsIdVersionMajor = 10) and (gsIdVersionMinor < 6))
+  or ((gsIdVersionMajor = 10) and (gsIdVersionMinor = 6)
+    and (gsIdVersionRelease < 3))
+  or ((gsIdVersionMajor = 10) and (gsIdVersionMinor = 6)
+    and (gsIdVersionRelease = 3) and (gsIdVersionBuild < 15))}
+  {$MESSAGE WARN 'Indy 10.6.3.15 or newer is recommended'}
+{$IFEND}
 
 {$IFDEF MSWINDOWS}
 // RtlGenRandom, exported by advapi32 as SystemFunction036 (Windows XP and
