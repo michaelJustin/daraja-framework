@@ -31,6 +31,7 @@ program RestfulServer;
 {$APPTYPE CONSOLE}
 
 uses
+  {$IFDEF UNIX}cthreads,{$ENDIF}
   PersonStore in 'PersonStore.pas',
   MainUnit in 'MainUnit.pas';
 

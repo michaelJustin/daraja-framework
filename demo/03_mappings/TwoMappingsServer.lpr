@@ -31,6 +31,7 @@ program TwoMappingsServer;
 {$APPTYPE CONSOLE}
 
 uses
+  {$IFDEF UNIX}cthreads,{$ENDIF}
   FibonacciResource in 'FibonacciResource.pas',
   MainUnit in 'MainUnit.pas';
 

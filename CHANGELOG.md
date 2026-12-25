@@ -29,6 +29,11 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 ### Internal
 
 - Version constant set to `3.6.0-SNAPSHOT`.
+- Lazarus projects for the demos 07, 16 and 17. Demos 16 and 17 did not compile
+  with Free Pascal, and now use `fpjson` there. Demos 09, 13, 16 and 17 now
+  also compile on Linux, and all Lazarus demos load `cthreads` there; without
+  it they stopped at startup. The project groups are complete, and CI compiles
+  all demos with a Lazarus project. (#583)
 
 ## [3.5.0] - 2026-11-29
 

@@ -31,6 +31,7 @@ program FormBasedLoginServer;
 {$APPTYPE CONSOLE}
 
 uses
+  {$IFDEF UNIX}cthreads,{$ENDIF}
   PublicResource in 'PublicResource.pas',
   SecuredResource in 'SecuredResource.pas',
   LoginResource in 'LoginResource.pas',

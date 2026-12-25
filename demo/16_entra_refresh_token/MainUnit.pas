@@ -86,7 +86,8 @@ implementation
 uses
   djServer, djWebAppContext, djNCSALogFilter,
   IdHTTP, IdSSLOpenSSL, IdSSLOpenSSLHeaders, IdCoderMIME, IdHashSHA, IdGlobal,
-  JsonDataObjects, ShellAPI, SysUtils, Classes;
+  {$IFDEF FPC}fpjson, jsonparser,{$ELSE}JsonDataObjects,{$ENDIF}
+  {$IFDEF MSWINDOWS}ShellAPI,{$ENDIF} SysUtils, Classes;
 
 procedure Demo;
 const
@@ -122,8 +123,12 @@ begin
     try
       Server.Add(Context);
       Server.Start;
+      {$IFDEF MSWINDOWS}
       ShellExecute(0, 'open', PChar(StartURI), '', '', 0);
       WriteLn('Server is running, launching web browser ...');
+      {$ELSE}
+      WriteLn('Server is running, please open ' + StartURI);
+      {$ENDIF}
       WriteLn('Hit enter to terminate.');
     except
       on E: Exception do WriteLn(E.Message);
@@ -144,6 +149,26 @@ begin
   Result.IOHandler := IOHandler;
 end;
 
+{$IFDEF FPC}
+function ParseJsonResponseBody(const JsonResponseBody: string): TDictionary<string, string>;
+var
+  Data: TJSONData;
+  Obj: TJSONObject;
+  I: Integer;
+begin
+  Result := TDictionary<string, string>.Create;
+  Data := GetJSON(JsonResponseBody);
+  try
+    Obj := Data as TJSONObject;
+    for I := 0 to Obj.Count - 1 do begin
+      if Obj.Items[I].JSONType in [jtString, jtNumber, jtBoolean] then
+        Result.Add(Obj.Names[I], Obj.Items[I].AsString);
+    end;
+  finally
+    Data.Free;
+  end;
+end;
+{$ELSE}
 function ParseJsonResponseBody(const JsonResponseBody: string): TDictionary<string, string>;
 var
   Obj: TJsonObject;
@@ -155,6 +180,7 @@ begin
     Result.Add(JSONPair.Name, JSONPair.Value);
   end;
 end;
+{$ENDIF}
 
 { TRootResource }
 

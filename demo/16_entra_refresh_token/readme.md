@@ -6,7 +6,7 @@ This application launches a local web server and requests an access token from M
 * Daraja HTTP Server Framework source and source/optional units.
 * Indy 10.6.3 (https://github.com/IndySockets)
 * OpenSSL DLLs for Indy (https://github.com/IndySockets/OpenSSL-Binaries)
-* JsonDataObjects (https://github.com/ahausladen/JsonDataObjects)
+* JsonDataObjects (https://github.com/ahausladen/JsonDataObjects) (Delphi only; FPC uses `fpjson`)
 * Delphi 2009+ or Lazarus / FPC 3.2
 
 Note: the example code contains the configuration for an existing Microsoft Entra App registration. 

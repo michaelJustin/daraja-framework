@@ -31,6 +31,7 @@ program HelloWorldServer;
 {$APPTYPE CONSOLE}
 
 uses
+  {$IFDEF UNIX}cthreads,{$ENDIF}
   MainUnit in 'MainUnit.pas';
 
 begin

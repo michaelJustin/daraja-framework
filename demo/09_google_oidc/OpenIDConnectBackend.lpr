@@ -33,6 +33,7 @@ program OpenIDConnectBackend;
 {$APPTYPE CONSOLE}
 
 uses
+  {$IFDEF UNIX}cthreads,{$ENDIF}
   MainUnit;
 
 begin

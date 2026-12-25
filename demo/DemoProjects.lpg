@@ -32,6 +32,11 @@
           <Mode Name="Default"/>
         </BuildModes>
       </Target>
+      <Target FileName="07_fileupload\FileuploadServer.lpi">
+        <BuildModes>
+          <Mode Name="Default"/>
+        </BuildModes>
+      </Target>
       <Target FileName="09_google_oidc\OpenIDConnectBackend.lpi">
         <BuildModes>
           <Mode Name="Default"/>
@@ -43,6 +48,31 @@
         </BuildModes>
       </Target>
       <Target FileName="15_server_sent_events\EventSendingServer.lpi">
+        <BuildModes>
+          <Mode Name="Default"/>
+        </BuildModes>
+      </Target>
+      <Target FileName="16_entra_refresh_token\EntraRefreshTokenExample.lpi">
+        <BuildModes>
+          <Mode Name="Default"/>
+        </BuildModes>
+      </Target>
+      <Target FileName="17_google_refresh_token\GoogleRefreshTokenExample.lpi">
+        <BuildModes>
+          <Mode Name="Default"/>
+        </BuildModes>
+      </Target>
+      <Target FileName="18_hardening_limits\HardeningLimitsServer.lpi">
+        <BuildModes>
+          <Mode Name="Default"/>
+        </BuildModes>
+      </Target>
+      <Target FileName="19_error_handler\ErrorHandlerServer.lpi">
+        <BuildModes>
+          <Mode Name="Default"/>
+        </BuildModes>
+      </Target>
+      <Target FileName="20_restful\RestfulServer.lpi">
         <BuildModes>
           <Mode Name="Default"/>
         </BuildModes>
