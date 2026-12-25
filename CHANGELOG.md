@@ -40,6 +40,9 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
 ### Fixed
 
+- An HTTP/1.1 request without `Host` header was answered with 400, but the Web
+  Component was still called, and its content was sent after the headers of the
+  400 response. The request is no longer handled. (#595)
 - File upload demo: a line containing only `.` in an uploaded file cut the file
   off and dropped all files after it, and a line starting with `..` lost a
   dot. A request body without a closing boundary caused an endless loop, and
