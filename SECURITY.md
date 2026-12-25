@@ -37,7 +37,7 @@ don't replace that layer.
 no read timeout, and no request-body cap. Indy reads a whole request body
 into memory (or a temp file) before your code runs.
 
-You can set limits today through the Indy server that every
+You can set limits through the HTTP server that every
 `TdjHTTPConnector` exposes as its `HTTPServer` property. Create the
 connector yourself so you can configure it before `Server.Start`:
 
@@ -49,9 +49,8 @@ Connector.Port := 8080;
 Connector.HTTPServer.MaxConnections := 200;
 Connector.HTTPServer.ListenQueue := 64;
 Connector.HTTPServer.MaxSessions := 1000;
-Connector.HTTPServer.OnConnect := Limits.HandleConnect;                 // sets IOHandler.ReadTimeout
-Connector.HTTPServer.OnHeadersAvailable := Limits.HandleHeadersAvailable; // rejects a large Content-Length
-Connector.HTTPServer.OnHeadersBlocked := Limits.HandleHeadersBlocked;     // turns that into a 413
+Connector.HTTPServer.ReadTimeout := 10 * 1000;           // milliseconds
+Connector.HTTPServer.MaxRequestBodySize := 1024 * 1024;  // bytes
 
 Server.AddConnector(Connector);
 ```
@@ -60,19 +59,22 @@ Server.AddConnector(Connector);
 |---|---|---|
 | Connection flood | `MaxConnections` | excess connections are refused |
 | Listen backlog | `ListenQueue` | caps pending connections at the socket level |
-| Slowloris (a client that sends slowly or not at all) | `IOHandler.ReadTimeout`, set per connection in `OnConnect` | an idle connection is dropped instead of holding a thread forever |
+| Slowloris (a client that stops sending) | `ReadTimeout` | an idle connection is dropped instead of holding a thread forever |
 | Session growth | `MaxSessions` | at the limit, requests that need a new session get `503` (see [Sessions](#sessions)) |
-| Large request body | check `Content-Length` in `OnHeadersAvailable`, answer in `OnHeadersBlocked` | `413` before the body is read |
+| Large request body | `MaxRequestBodySize` | `413` before the body is read; a chunked body gets `413` as soon as it would exceed the limit |
 
 `demo/18_hardening_limits` is a complete, runnable version of this, with
 the values explained. The numbers there are a starting point, not a
 recommendation.
 
-What configuration alone cannot fix (tracked in
+`MaxConnections`, `ReadTimeout`, `MaxSessions` and `MaxRequestBodySize` are
+off by default (`0`).
+
+What these settings do not cover (tracked in
 [#531](https://github.com/michaelJustin/daraja-framework/issues/531)):
 
-- A **chunked** request body has no `Content-Length`, so the
-  `OnHeadersAvailable` check can't see its size.
+- `ReadTimeout` starts again whenever data arrives, so a client that keeps
+  sending a few bytes can hold a connection for longer.
 - The total number and size of headers is not capped. Indy only limits a
   single header line (about 16 KB).
 

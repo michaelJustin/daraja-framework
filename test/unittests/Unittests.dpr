@@ -74,6 +74,7 @@ uses
   ConfigAPITests in 'ConfigAPITests.pas',
   HttpsTests in 'HttpsTests.pas',
   MalformedRequestTests in 'MalformedRequestTests.pas',
+  ServerLimitTests in 'ServerLimitTests.pas',
   djAbstractConfigTests in 'djAbstractConfigTests.pas',
   djAbstractConnectorTests in 'djAbstractConnectorTests.pas',
   djContextConfigTests in 'djContextConfigTests.pas',
