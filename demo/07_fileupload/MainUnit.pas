@@ -36,8 +36,7 @@ implementation
 
 uses
   djServer, djWebAppContext, djWebComponent, djTypes, djInterfaces,
-  djNCSALogFilter, djFileUploadHelper,
-  IdMessageCoder, IdGlobalProtocols,
+  djNCSALogFilter, djFileUploadHelper, djGlobal, djHTTPConstants,
   Classes, SysUtils;
 
 type
@@ -53,8 +52,9 @@ begin
     + '<html>'
     + '<body>'
     + '<form action="upload" method="post" enctype="multipart/form-data">'
+    + '  Text (with non-ASCII characters):'
+    + '  <input type="text" name="comment" value="Gr&uuml;&szlig;e, caf&eacute;"><br>'
     + '  Select file(s) to upload:'
-    + '  <input type="text" name="fname" id="fname" value="Svifnökkvinn"><br>'
     + '  <input type="file" multiple name="fileToUpload" id="fileToUpload">'
     + '  <input type="submit" value="Upload File(s)" name="submit">'
     + '</form>'
@@ -67,57 +67,55 @@ end;
 type
   TUploadPage = class(TdjWebComponent)
   private
-    procedure ProcessMimePart(const Decoder: TIdMessageDecoder;
-      const Dest: TMemoryStream; const Response: TdjResponse);
+    procedure HandlePart(const Part: TdjUploadPart; const Response: TdjResponse);
   public
     procedure OnPost(Request: TdjRequest; Response: TdjResponse); override;
   end;
 
 procedure TUploadPage.OnPost(Request: TdjRequest; Response: TdjResponse);
 begin
-  HandleMultipartUpload(Request, Response, ProcessMimePart);
+  Response.ContentType := 'text/html';
+  Response.CharSet := 'utf-8';
+
+  try
+    HandleMultipartUpload(Request, Response, HandlePart);
+  except
+    on E: EdjFileUploadException do
+    begin
+      Response.ResponseNo := HTTP_BAD_REQUEST;
+      Response.ContentText := '<p>' + HTMLEncode(E.Message) + '</p>';
+    end;
+  end;
 end;
 
-procedure TUploadPage.ProcessMimePart(const Decoder: TIdMessageDecoder;
-  const Dest: TMemoryStream; const Response: TdjResponse);
+procedure TUploadPage.HandlePart(const Part: TdjUploadPart;
+  const Response: TdjResponse);
 var
   UploadFile: string;
-  ContentDisposition: string;
-  ParamName: string;
-  ParamValue: string;
-  StringStream: TStringStream;
+  Dest: TFileStream;
 begin
-  if Decoder.Filename <> '' then
+  if Part.IsFile then
   begin
+    // the file name is empty if no file has been selected
+    if Part.FileName = '' then Exit;
+
+    UploadFile := '.\' + Part.FileName;
+    Dest := TFileStream.Create(UploadFile, fmCreate);
+    try
+      Dest.CopyFrom(Part.Stream, 0);
+    finally
+      Dest.Free;
+    end;
 
     Response.ContentText := Response.ContentText
       + Format('<p>%s %d bytes</p>' + #13#10,
-        [Decoder.Filename, Dest.Size]);
-
-    Dest.Position := 0;
-    UploadFile := '.\' + Decoder.Filename;
-    Dest.SaveToFile(UploadFile);
-
-    Response.ContentText := Response.ContentText
-      + '<p>' + UploadFile + ' written</p>';
-
+        [HTMLEncode(Part.FileName), Part.Stream.Size])
+      + '<p>' + HTMLEncode(UploadFile) + ' written</p>';
   end else begin
-    ContentDisposition := Decoder.Headers.Values['Content-Disposition']; {Do not Localize}
-    ParamName := ExtractHeaderSubItem(ContentDisposition, 'name', QuoteMIME); {do not localize}
-    StringStream := TStringStream.Create('', TEncoding.UTF8);
-    try
-      StringStream.LoadFromStream(Dest);
-      ParamValue := StringStream.DataString;
-    finally
-      StringStream.Free;
-    end;
+    Response.ContentText := Response.ContentText
+      + '<p>' + HTMLEncode(Part.FieldName) + ': '
+      + HTMLEncode(Part.AsString) + '</p>';
   end;
-
-  Response.ContentText := Response.ContentText
-      + '<p>' + ParamValue + '</p>';
-
-  Response.ContentType := 'text/html';
-  Response.CharSet := 'utf-8';
 end;
 
 procedure Demo;

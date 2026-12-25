@@ -8,6 +8,17 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
 ## [Unreleased]
 
+### Changed
+
+- The file upload helper unit `djFileUploadHelper` has moved from the file
+  upload demo to `source/optional`, with a reworked `multipart/form-data`
+  parser (RFC 7578). The handler method now receives a `TdjUploadPart` (field
+  name, file name, content type, content stream) in place of an Indy message
+  decoder and a memory stream, so existing handlers must be adapted. New:
+  `quoted-printable` and `base64` parts are decoded, field and file names can
+  contain non-ASCII characters, and a malformed request raises
+  `EdjFileUploadException`. (#580)
+
 ### Fixed
 
 - File upload demo: a line containing only `.` in an uploaded file cut the file

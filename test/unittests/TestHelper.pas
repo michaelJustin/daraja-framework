@@ -51,6 +51,7 @@ uses
   djContextConfigTests,
   djContextHandlerTests,
   djDefaultWebComponentTests,
+  djFileUploadHelperTests,
   djGenericHolderTests,
   djGenericWebComponentTests,
   djGenericWebFilterTests,
@@ -117,6 +118,7 @@ begin
   // optional features
   Tests.AddTest(TTestSuite.Create(TdjDefaultWebComponentTests));
   Tests.AddTest(TTestSuite.Create(TdjNCSALogFilterTests));
+  Tests.AddTest(TTestSuite.Create(TdjFileUploadHelperTests));
   Tests.AddTest(TTestSuite.Create(TrsRestfulUnitTests));
 
   // Integration suites: these start a real HTTP server on the loopback
@@ -126,6 +128,7 @@ begin
   {$IFNDEF DARAJA_SKIP_SERVER_TESTS}
   Tests.AddTest(TTestSuite.Create(TSessionTests));
   Tests.AddTest(TTestSuite.Create(TAPIConfigTests));
+  Tests.AddTest(TTestSuite.Create(TdjFileUploadServerTests));
   Tests.AddTest(TTestSuite.Create(TrsRestfulServerTests));
   {$IFDEF DARAJA_TEST_HTTPS}
   Tests.AddTest(TTestSuite.Create(THttpsTests));
@@ -160,6 +163,7 @@ begin
   // optional features
   RegisterTests('', [TdjDefaultWebComponentTests.Suite]);
   RegisterTests('', [TdjNCSALogFilterTests.Suite]);
+  RegisterTests('', [TdjFileUploadHelperTests.Suite]);
   RegisterTests('', [TrsRestfulUnitTests.Suite]);
 
   // Integration suites: these start a real HTTP server on the loopback
@@ -169,6 +173,7 @@ begin
   {$IFNDEF DARAJA_SKIP_SERVER_TESTS}
   RegisterTests('', [TSessionTests.Suite]);
   RegisterTests('', [TAPIConfigTests.Suite]);
+  RegisterTests('', [TdjFileUploadServerTests.Suite]);
   RegisterTests('', [TrsRestfulServerTests.Suite]);
   {$IFDEF DARAJA_TEST_HTTPS}
   RegisterTests('', [THttpsTests.Suite]);
