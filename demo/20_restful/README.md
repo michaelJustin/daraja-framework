@@ -44,6 +44,38 @@ curl -i http://127.0.0.1:8080/api/crash
 The third request returns person 1: the query parameter `id` does not
 replace the path parameter.
 
+## CORS example
+
+The demo starts a second server on port 8081. It serves one web page
+(`CorsPage.pas`) with a script which uses the API on port 8080. The other port
+makes it a page from another origin, so the browser lets the script read the
+responses only if the API allows it. `TdjCorsFilter`
+(`source/optional/djCorsFilter.pas`) does that, see `AddCorsFilter` in
+`MainUnit.pas`.
+
+Open <http://127.0.0.1:8081/> in a browser. The network tab of the developer
+tools shows the requests:
+
+- **List**, **Add** and **Crash** are sent directly. The script can also read
+  the JSON 500 response, because error responses keep the CORS headers.
+- For **Update** and **Delete**, the browser first asks for permission with a
+  preflight request (`OPTIONS`), which the filter answers.
+
+The same with curl:
+
+```
+curl -i -H "Origin: http://127.0.0.1:8081" http://127.0.0.1:8080/api/persons
+curl -i -H "Origin: http://example.com" http://127.0.0.1:8080/api/persons
+curl -i -X OPTIONS -H "Origin: http://127.0.0.1:8081" -H "Access-Control-Request-Method: PUT" http://127.0.0.1:8080/api/persons/1
+```
+
+The second response has no `Access-Control-Allow-Origin` header, but it still
+contains the persons: CORS is no access control. It only tells browsers which
+scripts may read a response.
+
+Origins are compared exactly. `http://127.0.0.1:8081` and
+`http://localhost:8081` are different origins, so the demo allows both.
+
 ## Note
 
 The handlers are methods, which works with Delphi and Free Pascal. On Delphi

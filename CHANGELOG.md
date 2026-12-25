@@ -13,7 +13,8 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 - CORS filter (optional): `TdjCorsFilter` in `source/optional/djCorsFilter.pas`
   lets browser applications from other origins use a server. It is configured
   with init parameters, allows no origin by default, and answers preflight
-  requests. (#582)
+  requests. `demo/20_restful` shows it with a web page from another
+  origin. (#582, #590)
 
 ### Changed
 
