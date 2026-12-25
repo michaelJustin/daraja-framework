@@ -58,6 +58,7 @@ uses
   djGlobalTests,
   djInitParametersTests,
   djNCSALogFilterTests,
+  djFileUploadHelperTests,
   rsRestfulTests,
   djAbstractConfigTests,
   djContextConfigTests,
