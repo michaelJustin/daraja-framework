@@ -8,8 +8,14 @@ Daraja is a thin dispatch layer over Indy's HTTP server. Indy reads the
 socket and parses the HTTP syntax: the request line, headers, chunked
 bodies, multipart bodies and query parameters. How well a server copes with
 malformed bytes therefore depends largely on Indy. Use Indy 10.6.2 or
-10.6.3 (see the README); fixes for header parsing and request smuggling
-land in Indy, not here.
+10.6.3 (see the README), and keep it up to date: most fixes for header
+parsing land in Indy, not here. For example, only versions since December 2026
+reject an invalid chunk size.
+
+Daraja itself refuses requests with an ambiguous body length, to protect
+against request smuggling: it answers with `400` if a request has both
+`Content-Length` and `Transfer-Encoding`, repeats one of them, or has a value
+other than a decimal number or `chunked`.
 
 ## Put a reverse proxy in front
 
