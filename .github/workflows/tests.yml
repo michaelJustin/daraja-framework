@@ -17,11 +17,17 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Two jobs for each system, which run at the same time:
+  # - ConsoleCI: the fast tests, and the demos
+  # - Console: all tests, including the suites which start a server on
+  #   127.0.0.1 (they take some minutes)
   fpc:
+    name: fpc (${{ matrix.os }}${{ matrix.mode == 'Console' && ', all tests' || '' }})
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
+        mode: [ConsoleCI, Console]
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -84,24 +90,23 @@ jobs:
 
       # The ConsoleCI build mode is the Console mode plus
       # -dDARAJA_SKIP_SERVER_TESTS, which excludes the loopback-HTTP-server
-      # integration suites (TSessionTests, TAPIConfigTests) to keep the CI
-      # run fast. Their coverage is exercised by the local run-fpc /
-      # run-delphi scripts. The define lives in the build mode rather than a
-      # lazbuild --opt flag because Lazarus 3.0's lazbuild rejects --opt.
-      - name: Build the test runner (ConsoleCI build mode)
+      # integration suites (see UNIT-TESTS.md). The define lives in the build
+      # mode rather than a lazbuild --opt flag because Lazarus 3.0's lazbuild
+      # rejects --opt.
+      - name: Build the test runner
         working-directory: daraja-framework/test/unittests
-        run: lazbuild -B --build-mode=ConsoleCI Unittests.lpi
+        run: lazbuild -B --build-mode=${{ matrix.mode }} Unittests.lpi
         shell: bash
 
       # The runner links the LCL through the Interfaces unit, whose
       # initialization opens the (gtk2) display even though no window is
-      # shown, so on Linux it runs under xvfb. FPC adds the .exe suffix on
-      # Windows only.
+      # shown, so on Linux it runs under xvfb. The .exe suffix is not added
+      # on every system.
       - name: Run the test suite (headless)
         working-directory: daraja-framework/test/unittests
         shell: bash
         run: |
-          exe=./UnittestsConsoleCI
+          exe=./Unittests${{ matrix.mode }}
           [ -f "$exe.exe" ] && exe="$exe.exe"
           if [ "$RUNNER_OS" = "Linux" ]; then
             xvfb-run --auto-servernum "$exe" --all --format=plain
@@ -112,7 +117,7 @@ jobs:
       # Compiles every demo with a Lazarus project, without running it. All
       # demos are built even if one of them fails.
       - name: Build the demos
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.mode == 'ConsoleCI' }}
         working-directory: daraja-framework/demo
         shell: bash
         run: |
