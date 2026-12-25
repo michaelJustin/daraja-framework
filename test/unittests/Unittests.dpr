@@ -73,6 +73,7 @@ uses
   djWebComponentMapping in '..\..\source\djWebComponentMapping.pas',
   ConfigAPITests in 'ConfigAPITests.pas',
   HttpsTests in 'HttpsTests.pas',
+  MalformedRequestTests in 'MalformedRequestTests.pas',
   djAbstractConfigTests in 'djAbstractConfigTests.pas',
   djAbstractConnectorTests in 'djAbstractConnectorTests.pas',
   djContextConfigTests in 'djContextConfigTests.pas',
