@@ -201,18 +201,6 @@ begin
     Result := string(IndyTextEncoding_8Bit.GetString(Bytes));
 end;
 
-// Gets the part of a header value before the first parameter.
-function MainValueOf(const HeaderValue: string): string;
-var
-  P: Integer;
-begin
-  P := Pos(';', HeaderValue);
-  if P > 0 then
-    Result := Trim(Copy(HeaderValue, 1, P - 1))
-  else
-    Result := Trim(HeaderValue);
-end;
-
 // Gets a parameter of a header value, such as `form-data; name="a"`.
 function GetParameter(const HeaderValue, Name: string;
   out Value: string): Boolean;
@@ -523,13 +511,13 @@ begin
       end;
 
     Disposition := GetHeader('Content-Disposition');
-    TransferEncoding := MainValueOf(GetHeader('Content-Transfer-Encoding'));
+    TransferEncoding := ExtractHeaderItem(GetHeader('Content-Transfer-Encoding'));
     Part.FContentType := GetHeader('Content-Type');
   finally
     Lines.Free;
   end;
 
-  if not SameText(MainValueOf(Disposition), 'form-data')
+  if not SameText(ExtractHeaderItem(Disposition), 'form-data')
     or not GetParameter(Disposition, 'name', Value) then
     raise EdjFileUploadException.Create(
       'A multipart/form-data part has no form field name');
@@ -625,7 +613,7 @@ var
   Parser: TMultipartParser;
   Boundary: string;
 begin
-  if not SameText(MainValueOf(ContentType), 'multipart/form-data') then
+  if not SameText(ExtractHeaderItem(ContentType), 'multipart/form-data') then
     raise EdjFileUploadException.Create(
       'The content type is not multipart/form-data');
 
