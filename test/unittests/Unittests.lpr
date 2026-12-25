@@ -66,6 +66,7 @@ uses
   ConfigAPITests,
   HttpsTests,
   MalformedRequestTests,
+  ServerLimitTests,
   TestHelper,
   TestSessions,
   testregistry,

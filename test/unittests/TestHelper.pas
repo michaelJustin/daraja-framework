@@ -71,6 +71,7 @@ uses
   djWebFilterChainTests,
   djWebFilterMappingTests,
   MalformedRequestTests,
+  ServerLimitTests,
   rsRestfulTests,
   djGlobal,
   TestSessions,
@@ -135,6 +136,7 @@ begin
   Tests.AddTest(TTestSuite.Create(TdjCorsFilterServerTests));
   Tests.AddTest(TTestSuite.Create(TrsRestfulServerTests));
   Tests.AddTest(TTestSuite.Create(TMalformedRequestTests));
+  Tests.AddTest(TTestSuite.Create(TServerLimitTests));
   {$IFDEF DARAJA_TEST_HTTPS}
   Tests.AddTest(TTestSuite.Create(THttpsTests));
   {$ENDIF DARAJA_TEST_HTTPS}
@@ -183,6 +185,7 @@ begin
   RegisterTests('', [TdjCorsFilterServerTests.Suite]);
   RegisterTests('', [TrsRestfulServerTests.Suite]);
   RegisterTests('', [TMalformedRequestTests.Suite]);
+  RegisterTests('', [TServerLimitTests.Suite]);
   {$IFDEF DARAJA_TEST_HTTPS}
   RegisterTests('', [THttpsTests.Suite]);
   {$ENDIF DARAJA_TEST_HTTPS}

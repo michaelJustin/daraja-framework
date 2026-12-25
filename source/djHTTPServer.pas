@@ -115,6 +115,8 @@ type
     FSessionCookieHttpOnly: Boolean;
     FSessionCookieSameSite: string;
     FSessionCookieSecure: Boolean;
+    FMaxRequestBodySize: Int64;
+    FReadTimeout: Integer;
     // Exceptions
     procedure MyOnException(AContext: TIdContext; AException: Exception);
     procedure MyOnListenException(AThread: TIdListenerThread; AException: Exception);
@@ -139,15 +141,32 @@ type
     procedure DoMaxConnectionsExceeded(AIOHandler: TIdIOHandler); override;
 
     {*
-     * Blocks a request if the length of its body is ambiguous, before the
-     * body is read. Other requests are passed to OnHeadersAvailable.
+     * Sets the read timeout of a new connection, before OnConnect is called.
+     *}
+    procedure DoConnect(AContext: TIdContext); override;
+
+    {*
+     * Limits the size of a chunked body to MaxRequestBodySize, unless the
+     * OnCreatePostStream event handler provides the stream.
+     *}
+    procedure CreatePostStream(ASender: TIdContext; AHeaders: TIdHeaderList;
+      var VPostStream: TStream); override;
+
+    {*
+     * Blocks a request if the length of its body is ambiguous or larger than
+     * MaxRequestBodySize, before the body is read. Other requests are passed
+     * to OnHeadersAvailable.
+     *
+     * @throws EIdReadTimeout if a read timeout has cut off the headers. This
+     *         closes the connection.
      *}
     function DoHeadersAvailable(ASender: TIdContext; const AUri: string;
       AHeaders: TIdHeaderList): Boolean; override;
 
     {*
-     * Answers a request with 400 if the length of its body is ambiguous. For
-     * other blocked requests, OnHeadersBlocked sets the response.
+     * Answers a request with 400 if the length of its body is ambiguous, and
+     * with 413 if it is larger than MaxRequestBodySize. For other blocked
+     * requests, OnHeadersBlocked sets the response.
      *}
     procedure DoHeadersBlocked(ASender: TIdContext; AHeaders: TIdHeaderList;
       var VResponseNo: Integer; var VResponseText, VContentText: string); override;
@@ -208,6 +227,33 @@ type
     property MaxSessions: Integer read GetMaxSessions write SetMaxSessions;
 
     {*
+     * Maximum size of a request body in bytes. The default is 0, which means
+     * no limit.
+     *
+     * A request with a larger Content-Length is answered with 413 before its
+     * body is read, and the connection is closed. A chunked body does not
+     * announce its size: it is answered with 413 as soon as the next chunk
+     * would exceed the limit. If a descendant class provides its own stream
+     * for a chunked body (CreatePostStream), that stream has to check the size.
+     *}
+    property MaxRequestBodySize: Int64
+      read FMaxRequestBodySize write FMaxRequestBodySize;
+
+    {*
+     * Time in milliseconds to wait for data from a client. The default is 0,
+     * which means no limit.
+     *
+     * If a client sends nothing for this time, the connection is closed and
+     * its thread is released. This includes keep-alive connections which wait
+     * for the next request. It does not limit the total time of a request, so
+     * a client which sends its data very slowly can still hold a connection.
+     *
+     * Applies to new connections. An OnConnect event handler can set another
+     * value for a connection (IOHandler.ReadTimeout).
+     *}
+    property ReadTimeout: Integer read FReadTimeout write FReadTimeout;
+
+    {*
      * If True (the default), the session cookie has the HttpOnly attribute,
      * so scripts in the page cannot read it.
      *}
@@ -251,6 +297,7 @@ uses
 
 const
   SESSION_ID_BYTES = 32;
+  CONTENT_TOO_LARGE = '413 Content Too Large';
   {$IFDEF DARAJA_LOGGING}
   SESSION_WARNING_INTERVAL = 60 * 1000;
   {$ENDIF DARAJA_LOGGING}
@@ -292,6 +339,80 @@ begin
     Stream.Free;
   end;
   {$ENDIF MSWINDOWS}
+end;
+
+{ TdjLimitedBodyStream }
+
+type
+  // Raised after the client has got its response. Silent, so that it is not
+  // logged as a warning.
+  EdjRequestBodyTooLarge = class(EIdSilentException);
+
+  // Stream for a chunked body. Indy sets the size before it reads a chunk, so
+  // neither memory is allocated nor data is read for a chunk which is too large.
+  TdjLimitedBodyStream = class(TMemoryStream)
+  strict private
+    FContext: TIdContext;
+    FMaxSize: Int64;
+    procedure CheckSize(const NewSize: Int64);
+  protected
+    procedure SetSize(NewSize: Longint); overload; override;
+    procedure SetSize(const NewSize: Int64); overload; override;
+  public
+    constructor Create(AContext: TIdContext; const AMaxSize: Int64);
+  end;
+
+// The content for a response which Indy sends before a handler is called.
+// Without a content, Indy sends the Content-Length of a default page, but not
+// the page.
+function StatusPage(const Status: string): string;
+begin
+  Result := '<!DOCTYPE html>' + #10
+    + '<html><head><title>' + Status + '</title></head>'
+    + '<body><h1>' + Status + '</h1></body></html>';
+end;
+
+constructor TdjLimitedBodyStream.Create(AContext: TIdContext;
+  const AMaxSize: Int64);
+begin
+  inherited Create;
+  FContext := AContext;
+  FMaxSize := AMaxSize;
+end;
+
+procedure TdjLimitedBodyStream.CheckSize(const NewSize: Int64);
+var
+  Page: string;
+begin
+  // a 32-bit program cannot allocate more than MaxInt, whatever the limit is
+  if (NewSize > FMaxSize)
+    or ((SizeOf(Pointer) = 4) and (NewSize > MaxInt)) then
+  begin
+    // Indy has no way to send a response at this point: it closes the
+    // connection after an exception.
+    Page := StatusPage(CONTENT_TOO_LARGE);
+    FContext.Connection.IOHandler.Write('HTTP/1.1 ' + CONTENT_TOO_LARGE + EOL
+      + 'Connection: close' + EOL
+      + 'Content-Type: text/html; charset=utf-8' + EOL
+      + 'Content-Length: ' + IntToStr(Length(Page)) + EOL
+      + EOL
+      + Page);
+
+    raise EdjRequestBodyTooLarge.CreateFmt(
+      'The request body exceeds the maximum size (%d)', [FMaxSize]);
+  end;
+end;
+
+procedure TdjLimitedBodyStream.SetSize(NewSize: Longint);
+begin
+  CheckSize(NewSize);
+  inherited SetSize(NewSize);
+end;
+
+procedure TdjLimitedBodyStream.SetSize(const NewSize: Int64);
+begin
+  CheckSize(NewSize);
+  inherited SetSize(NewSize);
 end;
 
 { TdjHTTPSessionList }
@@ -405,6 +526,9 @@ begin
   FSessionCookieHttpOnly := True;
   FSessionCookieSameSite := DEFAULT_SESSION_COOKIE_SAMESITE;
   FSessionCookieSecure := False;
+
+  FMaxRequestBodySize := 0;
+  FReadTimeout := 0;
 
   {$IFDEF DARAJA_LOGGING}
   Logger.Trace('On-demand HTTP sessions enabled.');
@@ -586,10 +710,49 @@ begin
   Result := True;
 end;
 
+procedure TdjHTTPServer.DoConnect(AContext: TIdContext);
+begin
+  if ReadTimeout > 0 then
+  begin
+    AContext.Connection.IOHandler.ReadTimeout := ReadTimeout;
+  end;
+
+  inherited;
+end;
+
+procedure TdjHTTPServer.CreatePostStream(ASender: TIdContext;
+  AHeaders: TIdHeaderList; var VPostStream: TStream);
+begin
+  inherited;
+
+  // the size of other bodies has been checked by DoHeadersAvailable
+  if (VPostStream = nil) and (MaxRequestBodySize > 0)
+    and (AHeaders.IndexOfName('Transfer-Encoding') >= 0) then
+  begin
+    VPostStream := TdjLimitedBodyStream.Create(ASender, MaxRequestBodySize);
+  end;
+end;
+
+// only for headers with a valid body length
+function ExceedsLimit(Headers: TIdHeaderList; const MaxSize: Int64): Boolean;
+begin
+  Result := (MaxSize > 0)
+    and (StrToInt64Def(Headers.Values['Content-Length'], 0) > MaxSize);
+end;
+
 function TdjHTTPServer.DoHeadersAvailable(ASender: TIdContext;
   const AUri: string; AHeaders: TIdHeaderList): Boolean;
 begin
+  // If the client stops in the middle of the headers, Indy takes the read
+  // timeout for the end of the headers. The request is incomplete, for example
+  // its Content-Length could be missing, so it must not be processed.
+  if ASender.Connection.IOHandler.ReadLnTimedout then
+  begin
+    raise EIdReadTimeout.Create('Read timeout in the request headers');
+  end;
+
   Result := IsBodyLengthValid(AHeaders)
+    and not ExceedsLimit(AHeaders, MaxRequestBodySize)
     and inherited DoHeadersAvailable(ASender, AUri, AHeaders);
 end;
 
@@ -597,11 +760,8 @@ procedure TdjHTTPServer.DoHeadersBlocked(ASender: TIdContext;
   AHeaders: TIdHeaderList; var VResponseNo: Integer;
   var VResponseText, VContentText: string);
 begin
-  if IsBodyLengthValid(AHeaders) then
+  if not IsBodyLengthValid(AHeaders) then
   begin
-    inherited DoHeadersBlocked(ASender, AHeaders, VResponseNo, VResponseText,
-      VContentText);
-  end else begin
     {$IFDEF DARAJA_LOGGING}
     // expected adversarial input, see MyOnException
     Logger.Debug('%s: request with invalid body length', [ClassName]);
@@ -609,11 +769,20 @@ begin
 
     VResponseNo := HTTP_BAD_REQUEST;
     VResponseText := '';
-    // Without a content, Indy sends the Content-Length of a default page, but
-    // not the page.
-    VContentText := '<!DOCTYPE html>' + #10
-      + '<html><head><title>400 Bad Request</title></head>'
-      + '<body><h1>400 Bad Request</h1></body></html>';
+    VContentText := StatusPage('400 Bad Request');
+  end
+  else if ExceedsLimit(AHeaders, MaxRequestBodySize) then
+  begin
+    {$IFDEF DARAJA_LOGGING}
+    Logger.Debug('%s: request body too large', [ClassName]);
+    {$ENDIF DARAJA_LOGGING}
+
+    VResponseNo := HTTP_CONTENT_TOO_LARGE;
+    VResponseText := Copy(CONTENT_TOO_LARGE, 5, MaxInt);
+    VContentText := StatusPage(CONTENT_TOO_LARGE);
+  end else begin
+    inherited DoHeadersBlocked(ASender, AHeaders, VResponseNo, VResponseText,
+      VContentText);
   end;
 end;
 

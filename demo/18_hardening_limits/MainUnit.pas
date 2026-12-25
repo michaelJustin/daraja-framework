@@ -36,9 +36,6 @@ implementation
 
 uses
   djServer, djHTTPConnector, djWebComponent, djWebAppContext, djTypes,
-  {$IFDEF FPC}{$NOTES OFF}{$ENDIF}{$HINTS OFF}{$WARNINGS OFF}
-  IdContext, IdCustomHTTPServer, IdIOHandler, IdHeaderList,
-  {$IFDEF FPC}{$ELSE}{$HINTS ON}{$WARNINGS ON}{$ENDIF}
   SysUtils;
 
 const
@@ -48,9 +45,7 @@ const
   LISTEN_QUEUE = 64;
   IDLE_READ_TIMEOUT_MS = 10 * 1000;      // Slowloris: a connection that sends
                                           // nothing for this long is dropped
-  MAX_REQUEST_BODY_BYTES = 1 * 1024 * 1024; // reject a declared body over 1 MB
-                                             // before Indy reads a single byte
-                                             // of it
+  MAX_REQUEST_BODY_BYTES = 1 * 1024 * 1024; // a larger body is refused (413)
   MAX_SESSIONS = 1000;                      // more sessions are refused (503)
   SHORT_SESSION_TIMEOUT_MS = 2 * 60 * 1000; // unused sessions expire sooner
 
@@ -73,77 +68,13 @@ begin
   Response.ContentType := 'text/plain';
 end;
 
-type
-  // Indy's server events are "of object" -- bound to a method, not a bare
-  // procedure -- so the handlers live here rather than as free functions.
-  // Nothing about this class is Daraja-specific; it only talks to the
-  // TIdCustomHTTPServer that TdjHTTPConnector.HTTPServer exposes.
-  TConnectionLimits = class
-  public
-    // Runs for every new TCP connection, before any HTTP parsing.
-    //
-    // Setting IOHandler.ReadTimeout here is what actually stops Slowloris: a
-    // client that opens a connection and then sends bytes one at a time (or
-    // not at all) would otherwise pin a worker thread indefinitely. Indy
-    // aborts the read -- raising EIdReadTimeout on this connection -- once
-    // nothing arrives within the timeout, freeing the thread. Daraja's own
-    // connector already logs that exception at Debug rather than
-    // Warn/Error (see issue #521), so this doesn't add log noise.
-    procedure HandleConnect(AContext: TIdContext);
-
-    // Fires once the request line and headers are parsed, but before Indy
-    // reads the request body -- the only point where a body-size limit can
-    // reject a request without first paying the cost of reading it.
-    //
-    // A chunked-encoded body has no Content-Length header at all, so this
-    // check cannot catch it; that gap needs a library-level fix (tracked in
-    // #531), not something reachable from application code.
-    procedure HandleHeadersAvailable(AContext: TIdContext; const AUri: string;
-      AHeaders: TIdHeaderList; var VContinueProcessing: Boolean);
-
-    // Fires immediately after HandleHeadersAvailable sets
-    // VContinueProcessing to False. Without this handler Indy sends a bare
-    // 403; this turns the oversized-body case into the more accurate 413.
-    procedure HandleHeadersBlocked(AContext: TIdContext; AHeaders: TIdHeaderList;
-      var VResponseNo: Integer; var VResponseText, VContentText: String);
-  end;
-
-procedure TConnectionLimits.HandleConnect(AContext: TIdContext);
-begin
-  AContext.Connection.IOHandler.ReadTimeout := IDLE_READ_TIMEOUT_MS;
-end;
-
-procedure TConnectionLimits.HandleHeadersAvailable(AContext: TIdContext;
-  const AUri: string; AHeaders: TIdHeaderList; var VContinueProcessing: Boolean);
-var
-  ContentLength: Int64;
-begin
-  ContentLength := StrToInt64Def(AHeaders.Values['Content-Length'], 0);
-  if ContentLength > MAX_REQUEST_BODY_BYTES then
-  begin
-    VContinueProcessing := False;
-  end;
-end;
-
-procedure TConnectionLimits.HandleHeadersBlocked(AContext: TIdContext;
-  AHeaders: TIdHeaderList; var VResponseNo: Integer;
-  var VResponseText, VContentText: String);
-begin
-  VResponseNo := 413;
-  VResponseText := 'Payload Too Large';
-  VContentText := 'Request body exceeds the ' +
-    IntToStr(MAX_REQUEST_BODY_BYTES) + ' byte limit.';
-end;
-
 procedure Demo;
 var
   Server: TdjServer;
   Connector: TdjHTTPConnector;
   Context: TdjWebAppContext;
-  Limits: TConnectionLimits;
 begin
   Server := TdjServer.Create;
-  Limits := TConnectionLimits.Create;
   try
     // Build the connector explicitly (rather than the Server.Create(Port)
     // shortcut) so it exists, and can be configured, before Server.Start
@@ -152,18 +83,14 @@ begin
     Connector.Host := '127.0.0.1';
     Connector.Port := 8080;
 
-    // Every property and event set below is public API on the Indy
-    // TIdCustomHTTPServer that TdjHTTPConnector.HTTPServer already exposes
-    // (see the "Configuration of internal Indy HTTP Server" section of the
-    // getting-started guide for the same pattern with MaxConnections and a
-    // thread pool). None of it requires touching the Daraja source.
+    // All limits are off by default. ListenQueue and MaxConnections are
+    // properties of the Indy server, the others belong to TdjHTTPServer.
     Connector.HTTPServer.MaxConnections := MAX_CONNECTIONS;
     Connector.HTTPServer.ListenQueue := LISTEN_QUEUE;
     Connector.HTTPServer.MaxSessions := MAX_SESSIONS;
     Connector.HTTPServer.SessionTimeOut := SHORT_SESSION_TIMEOUT_MS;
-    Connector.HTTPServer.OnConnect := Limits.HandleConnect;
-    Connector.HTTPServer.OnHeadersAvailable := Limits.HandleHeadersAvailable;
-    Connector.HTTPServer.OnHeadersBlocked := Limits.HandleHeadersBlocked;
+    Connector.HTTPServer.ReadTimeout := IDLE_READ_TIMEOUT_MS;
+    Connector.HTTPServer.MaxRequestBodySize := MAX_REQUEST_BODY_BYTES;
 
     Server.AddConnector(Connector);
 
@@ -178,7 +105,6 @@ begin
     ReadLn;
   finally
     Server.Free;
-    Limits.Free;
   end;
 end;
 

@@ -19,9 +19,15 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
   limit is reached, requests which need a new session are answered with 503,
   existing sessions are not affected, and a warning is logged at most once per
   minute. The default is 0 (no limit). (#585)
+- `TdjHTTPServer.ReadTimeout` closes connections on which the client sends
+  nothing for the given time, and `TdjHTTPServer.MaxRequestBodySize` answers
+  requests with a larger body with 413, also if the body is chunked. Both are
+  off by default (0). (#584)
 
 ### Changed
 
+- If a read timeout occurs in the request headers, the connection is closed.
+  Before, the request was processed with incomplete headers. (#584)
 - A context with sessions enabled no longer creates a session for a request
   which no component handles (404). (#585)
 - Requests with an ambiguous body length are answered with 400 before the body
