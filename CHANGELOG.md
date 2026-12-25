@@ -18,6 +18,13 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
 
 ### Changed
 
+- Requests with an ambiguous body length are answered with 400 before the body
+  is read, and the connection is closed. This protects against request
+  smuggling behind a proxy. Refused are `Content-Length` together with
+  `Transfer-Encoding`, repeated headers, a `Content-Length` which is not a
+  decimal number, any `Transfer-Encoding` other than `chunked`, and white space
+  around these header names. An invalid `Content-Length` was answered with 411
+  before. (#594)
 - After an exception, the error response keeps the CORS headers
   (`Access-Control-*` and `Vary`) which a filter or component has set. All
   other headers are removed as before. Without them, a browser reported a CORS

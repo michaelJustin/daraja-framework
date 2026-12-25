@@ -33,6 +33,9 @@ interface
 
 uses
   {$IFDEF FPC}fpcunit,testregistry{$ELSE}TestFramework{$ENDIF},
+  {$IFDEF FPC}{$NOTES OFF}{$ENDIF}{$HINTS OFF}{$WARNINGS OFF}
+  IdContext, IdHeaderList,
+  {$IFDEF FPC}{$ELSE}{$HINTS ON}{$WARNINGS ON}{$ENDIF}
   djServer, djHTTPConnector;
 
 type
@@ -64,6 +67,10 @@ type
     procedure CheckRejected(const Msg: string);
     // no component has been called; the connection may be closed at once
     procedure CheckNotHandled(const Msg: string);
+    procedure BlockHeaders(AContext: TIdContext; const AUri: string;
+      AHeaders: TIdHeaderList; var VContinueProcessing: Boolean);
+    procedure SetBlockedResponse(AContext: TIdContext; AHeaders: TIdHeaderList;
+      var VResponseNo: Integer; var VResponseText, VContentText: string);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -81,6 +88,8 @@ type
     procedure TestLastChunkMissing;
     procedure TestTransferEncodingUnknown;
     procedure TestContentLengthAndTransferEncoding;
+    procedure TestInvalidHeaderNames;
+    procedure TestHeaderEventsOfApplication;
 
     procedure TestControlCharactersInTarget;
     procedure TestInvalidPercentEncoding;
@@ -298,6 +307,11 @@ begin
   Send(POST_ECHO + CLOSE + CHUNKED + #13#10'3'#13#10'abc'#13#10'0'#13#10#13#10);
   CheckStatus('200');
   CheckTrue(Pos('size=3', FResponse) > 0, FResponse);
+  Send(POST_ECHO + CLOSE + 'transfer-encoding:Chunked '#13#10
+    + #13#10'3'#13#10'abc'#13#10'0'#13#10#13#10);
+  CheckStatus('200');
+  Send(POST_ECHO + CLOSE + 'content-length:0'#13#10#13#10);
+  CheckStatus('200');
   Send(Get('/test/static.html'));
   CheckStatus('200');
 end;
@@ -315,8 +329,8 @@ end;
 
 procedure TMalformedRequestTests.TestContentLengthInvalid;
 const
-  VALUES: array[0..4] of string = ('-5', 'abc', '3x', '3,3',
-    '99999999999999999999');
+  VALUES: array[0..10] of string = ('-5', 'abc', '3x', '3,3',
+    '99999999999999999999', '+3', '$3', '0x3', '3 3', '', #11'3');
 var
   I: Integer;
 begin
@@ -324,21 +338,22 @@ begin
   begin
     Send(POST_ECHO + CLOSE + 'Content-Length: ' + VALUES[I]
       + #13#10#13#10'abc', VALUES[I]);
-    CheckRejected(VALUES[I]);
+    CheckStatus('400', VALUES[I]);
+    CheckNotHandled(VALUES[I]);
   end;
 end;
 
-// The server uses the first value, see issue #594. The rest of the body
-// must not reach a component as another request.
 procedure TMalformedRequestTests.TestContentLengthRepeated;
 begin
   Send(POST_ECHO + CLOSE + 'Content-Length: 3'#13#10'Content-Length: 4'#13#10
-    + #13#10'abcd');
-  if FStatus <> '400' then
-  begin
-    CheckStatus('200');
-    CheckTrue(Pos('size=3', FResponse) > 0, FResponse);
-  end;
+    + #13#10'abcd', 'different');
+  CheckStatus('400', 'different');
+  CheckNotHandled('different');
+
+  Send(POST_ECHO + CLOSE + 'Content-Length: 3'#13#10'Content-Length: 3'#13#10
+    + #13#10'abc', 'same');
+  CheckStatus('400', 'same');
+  CheckNotHandled('same');
 end;
 
 procedure TMalformedRequestTests.TestContentLengthLargerThanBody;
@@ -398,32 +413,80 @@ begin
 end;
 
 procedure TMalformedRequestTests.TestTransferEncodingUnknown;
+const
+  VALUES: array[0..6] of string = ('gzip', 'xchunked', 'gzip, chunked',
+    'chunked, chunked', 'identity', '', #11'chunked');
+var
+  I: Integer;
 begin
-  Send(POST_ECHO + CLOSE + 'Transfer-Encoding: gzip'#13#10#13#10'abc');
-  CheckRejected('gzip');
+  for I := Low(VALUES) to High(VALUES) do
+  begin
+    Send(POST_ECHO + CLOSE + 'Transfer-Encoding: ' + VALUES[I] + #13#10#13#10
+      + '3'#13#10'abc'#13#10'0'#13#10#13#10, VALUES[I]);
+    CheckStatus('400', VALUES[I]);
+    CheckNotHandled(VALUES[I]);
+  end;
 end;
 
 // Two servers which use different headers disagree where the request ends
-// (request smuggling). Transfer-Encoding must win if the request is not
-// rejected (RFC 9112, 6.3). The server should also close the connection, see
-// issue #594.
+// (request smuggling). The second request must not be handled.
 procedure TMalformedRequestTests.TestContentLengthAndTransferEncoding;
 begin
-  Send(POST_ECHO + CLOSE + CHUNKED + 'Content-Length: 3'#13#10#13#10
-    + '4'#13#10'abcd'#13#10'0'#13#10#13#10, 'chunked first');
-  if FStatus <> '400' then
-  begin
-    CheckStatus('200', 'chunked first');
-    CheckTrue(Pos('size=4', FResponse) > 0, FResponse);
-  end;
+  Send(POST_ECHO + CHUNKED + 'Content-Length: 3'#13#10#13#10
+    + '0'#13#10#13#10 + GET_NEXT, 'chunked first');
+  CheckStatus('400', 'chunked first');
+  CheckNotHandled('chunked first');
 
-  Send(POST_ECHO + CLOSE + 'Content-Length: 3'#13#10 + CHUNKED + #13#10
-    + '4'#13#10'abcd'#13#10'0'#13#10#13#10, 'chunked last');
-  if FStatus <> '400' then
+  Send(POST_ECHO + 'Content-Length: 3'#13#10 + CHUNKED + #13#10
+    + '0'#13#10#13#10 + GET_NEXT, 'chunked last');
+  CheckStatus('400', 'chunked last');
+  CheckNotHandled('chunked last');
+end;
+
+// Indy does not find these headers, so the body would be read as the next
+// request.
+procedure TMalformedRequestTests.TestInvalidHeaderNames;
+const
+  HEADERS: array[0..3] of string = ('Content-Length : 3',
+    'Content-Length'#9': 3', 'Transfer-Encoding : chunked',
+    'X-Test: a'#13#10' Content-Length: 3');
+var
+  I: Integer;
+begin
+  for I := Low(HEADERS) to High(HEADERS) do
   begin
-    CheckStatus('200', 'chunked last');
-    CheckTrue(Pos('size=4', FResponse) > 0, FResponse);
+    Send('GET /echo HTTP/1.1'#13#10 + HOST + HEADERS[I] + #13#10#13#10
+      + GET_NEXT, HEADERS[I]);
+    CheckStatus('400', HEADERS[I]);
+    CheckNotHandled(HEADERS[I]);
   end;
+end;
+
+procedure TMalformedRequestTests.BlockHeaders(AContext: TIdContext;
+  const AUri: string; AHeaders: TIdHeaderList; var VContinueProcessing: Boolean);
+begin
+  VContinueProcessing := AHeaders.Values['Content-Length'] <> '5';
+end;
+
+procedure TMalformedRequestTests.SetBlockedResponse(AContext: TIdContext;
+  AHeaders: TIdHeaderList; var VResponseNo: Integer;
+  var VResponseText, VContentText: string);
+begin
+  VResponseNo := 413;
+end;
+
+// The check of the body length does not replace these events.
+procedure TMalformedRequestTests.TestHeaderEventsOfApplication;
+begin
+  FConnector.HTTPServer.OnHeadersAvailable := BlockHeaders;
+  FConnector.HTTPServer.OnHeadersBlocked := SetBlockedResponse;
+
+  Send(POST_ECHO + CLOSE + 'Content-Length: 5'#13#10#13#10'abcde', 'blocked');
+  CheckStatus('413', 'blocked');
+  Send(POST_ECHO + CLOSE + 'Content-Length: 3'#13#10#13#10'abc', 'allowed');
+  CheckStatus('200', 'allowed');
+  Send(POST_ECHO + CLOSE + 'Content-Length: abc'#13#10#13#10'abc', 'invalid');
+  CheckStatus('400', 'invalid');
 end;
 
 procedure TMalformedRequestTests.TestControlCharactersInTarget;

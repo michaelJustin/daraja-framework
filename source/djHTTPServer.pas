@@ -38,6 +38,7 @@ uses
   {$ENDIF DARAJA_LOGGING}
   {$IFDEF FPC}{$NOTES OFF}{$ENDIF}{$HINTS OFF}{$WARNINGS OFF}
   IdCustomHTTPServer, IdCustomTCPServer, IdIOHandler, IdContext,
+  IdHeaderList,
   {$IFDEF FPC}{$ELSE}{$HINTS ON}{$WARNINGS ON}{$ENDIF}
   SysUtils, Classes;
 
@@ -102,6 +103,20 @@ type
      * and a new request exceeds this limit, log as a warning message.
      *}
     procedure DoMaxConnectionsExceeded(AIOHandler: TIdIOHandler); override;
+
+    {*
+     * Blocks a request if the length of its body is ambiguous, before the
+     * body is read. Other requests are passed to OnHeadersAvailable.
+     *}
+    function DoHeadersAvailable(ASender: TIdContext; const AUri: string;
+      AHeaders: TIdHeaderList): Boolean; override;
+
+    {*
+     * Answers a request with 400 if the length of its body is ambiguous. For
+     * other blocked requests, OnHeadersBlocked sets the response.
+     *}
+    procedure DoHeadersBlocked(ASender: TIdContext; AHeaders: TIdHeaderList;
+      var VResponseNo: Integer; var VResponseText, VContentText: string); override;
 
   public
     {*
@@ -172,7 +187,7 @@ type
 implementation /// \cond
 
 uses
-  djServerContext,
+  djServerContext, djHTTPConstants,
   {$IFDEF MSWINDOWS}
   Windows,
   {$ENDIF MSWINDOWS}
@@ -367,6 +382,84 @@ begin
   {$IFDEF DARAJA_LOGGING}
   Logger.Warn('%s: MaxConnections exceeded', [ClassName]);
   {$ENDIF DARAJA_LOGGING}
+end;
+
+// Checks the headers which define the length of the body. If a proxy and this
+// server read them in different ways, they disagree where the next request
+// begins (request smuggling, RFC 9112, 11.2). So everything is refused that is
+// not exactly one Content-Length with a decimal number, or exactly one
+// Transfer-Encoding with the value chunked, or neither of them.
+function IsBodyLengthValid(Headers: TIdHeaderList): Boolean;
+var
+  I, J, P: Integer;
+  Line, Name, Value: string;
+  IsLength: Boolean;
+  Found: Boolean;
+begin
+  Result := False;
+  Found := False;
+
+  for I := 0 to Headers.Count - 1 do
+  begin
+    Line := Headers[I];
+    P := Pos(':', Line);
+    Name := Copy(Line, 1, P - 1);
+
+    IsLength := SameText(Trim(Name), 'Content-Length');
+    if IsLength or SameText(Trim(Name), 'Transfer-Encoding') then
+    begin
+      // both headers, a repeated header, or white space around the name
+      if Found or (Name <> Trim(Name)) then Exit;
+      Found := True;
+
+      // not Trim, which also removes control characters
+      Value := Copy(Line, P + 1, MaxInt);
+      while (Value <> '') and ((Value[1] = ' ') or (Value[1] = #9)) do
+        Delete(Value, 1, 1);
+      while (Value <> '') and ((Value[Length(Value)] = ' ')
+        or (Value[Length(Value)] = #9)) do
+        Delete(Value, Length(Value), 1);
+
+      if IsLength then
+      begin
+        for J := 1 to Length(Value) do
+          if (Value[J] < '0') or (Value[J] > '9') then Exit;
+        // also False for an empty value, and for a number which is too large
+        if StrToInt64Def(Value, -1) < 0 then Exit;
+      end
+      else if not SameText(Value, 'chunked') then
+        Exit;
+    end;
+  end;
+
+  Result := True;
+end;
+
+function TdjHTTPServer.DoHeadersAvailable(ASender: TIdContext;
+  const AUri: string; AHeaders: TIdHeaderList): Boolean;
+begin
+  Result := IsBodyLengthValid(AHeaders)
+    and inherited DoHeadersAvailable(ASender, AUri, AHeaders);
+end;
+
+procedure TdjHTTPServer.DoHeadersBlocked(ASender: TIdContext;
+  AHeaders: TIdHeaderList; var VResponseNo: Integer;
+  var VResponseText, VContentText: string);
+begin
+  if IsBodyLengthValid(AHeaders) then
+  begin
+    inherited DoHeadersBlocked(ASender, AHeaders, VResponseNo, VResponseText,
+      VContentText);
+  end else begin
+    {$IFDEF DARAJA_LOGGING}
+    // expected adversarial input, see MyOnException
+    Logger.Debug('%s: request with invalid body length', [ClassName]);
+    {$ENDIF DARAJA_LOGGING}
+
+    VResponseNo := HTTP_BAD_REQUEST;
+    VResponseText := '';
+    VContentText := '';
+  end;
 end;
 
 end. /// \endcond
