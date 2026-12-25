@@ -33,6 +33,7 @@ program RestfulServer;
 uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
   PersonStore in 'PersonStore.pas',
+  CorsPage in 'CorsPage.pas',
   MainUnit in 'MainUnit.pas';
 
 begin

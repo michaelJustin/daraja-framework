@@ -37,15 +37,15 @@ procedure Demo;
 implementation
 
 uses
-  PersonStore,
-  rsRestfulComponent,
+  CorsPage, PersonStore,
+  rsRestfulComponent, djCorsFilter,
   djServer, djWebAppContext, djAbstractHandler, djServerContext,
-  djInterfaces, djTypes,
+  djInterfaces, djTypes, djWebFilterHolder,
   Classes, SysUtils;
 
 const
   FORM = 'application/x-www-form-urlencoded';
-  JSON = 'application/json';
+  JSON = 'application/json; charset=utf-8';
 
 var
   Persons: TPersonStore;
@@ -219,31 +219,56 @@ begin
   Response.ContentText := '{"status":500,"error":"Internal Server Error"}';
 end;
 
+// Allows the page of the second server to use the API. The preflight requests
+// which browsers send before PUT and DELETE are answered by the filter.
+procedure AddCorsFilter(Context: TdjWebAppContext);
+var
+  Holder: TdjWebFilterHolder;
+begin
+  Holder := Context.AddWebFilter(TdjCorsFilter, '/api/*');
+  // origins are compared exactly: these are two different origins
+  Holder.SetInitParameter(CORS_ALLOWED_ORIGINS,
+    'http://127.0.0.1:8081,http://localhost:8081');
+  Holder.SetInitParameter(CORS_ALLOWED_METHODS, 'GET, POST, PUT, DELETE');
+  // the address of a new person
+  Holder.SetInitParameter(CORS_EXPOSED_HEADERS, 'Location');
+end;
+
 procedure Demo;
 var
-  Server: TdjServer;
+  Server, PageServer: TdjServer;
   Context: TdjWebAppContext;
 begin
   Persons := TPersonStore.Create;
   try
     Server := TdjServer.Create(8080);
+    PageServer := TdjServer.Create(8081);
     try
       Context := TdjWebAppContext.Create('');
       // the routes are paths inside the context, so the mapping covers them
       Context.Add(TPersonResource, '/api/*');
       Context.ErrorHandler := TJsonErrorHandler.Create;
+      AddCorsFilter(Context);
       Server.Add(Context);
 
+      // a web page from another origin, see CorsPage.pas
+      Context := TdjWebAppContext.Create('');
+      Context.Add(TCorsPage, '/');
+      PageServer.Add(Context);
+
       Server.Start;
+      PageServer.Start;
       WriteLn('Server is running.');
       WriteLn('curl http://127.0.0.1:8080/api/persons');
       WriteLn('curl -d "name=Ada" http://127.0.0.1:8080/api/persons');
       WriteLn('curl http://127.0.0.1:8080/api/persons/1');
       WriteLn('curl -X PUT -d "name=Leo" http://127.0.0.1:8080/api/persons/1');
       WriteLn('curl -X DELETE http://127.0.0.1:8080/api/persons/3');
+      WriteLn('CORS example: open http://127.0.0.1:8081/ in a browser');
       WriteLn('Hit enter to terminate.');
       ReadLn;
     finally
+      PageServer.Free;
       Server.Free;
     end;
   finally
