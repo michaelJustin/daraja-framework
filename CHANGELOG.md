@@ -25,6 +25,9 @@ Releases are tagged `vMAJOR.MINOR.PATCH` and published at
   decimal number, any `Transfer-Encoding` other than `chunked`, and white space
   around these header names. An invalid `Content-Length` was answered with 411
   before. (#594)
+- The compiler shows a warning if Indy is older than 10.6.3.15, which is the
+  recommended version. Older versions still work, see the README for the
+  minimum.
 - After an exception, the error response keeps the CORS headers
   (`Access-Control-*` and `Vary`) which a filter or component has set. All
   other headers are removed as before. Without them, a browser reported a CORS
