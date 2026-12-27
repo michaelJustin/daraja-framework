@@ -75,8 +75,10 @@ What these settings do not cover (tracked in
 
 - `ReadTimeout` starts again whenever data arrives, so a client that keeps
   sending a few bytes can hold a connection for longer.
-- The total number and size of headers is not capped. Indy only limits a
-  single header line (about 16 KB).
+- The total size of the headers is not capped. Indy limits a single header
+  line (about 16 KB) and the number of header lines (1024 by default, see
+  `HTTPServer.MaximumHeaderLineCount`), so one request can still send up to
+  about 16 MB of headers.
 
 ## Sessions
 
